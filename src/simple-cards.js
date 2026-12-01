@@ -3,7 +3,7 @@ import { facebookReelVideo, facebookReelAttachment, facebookReelAuthor } from '.
 import {fetchUpscrolled,upscrolledImage} from './providers/upscrolled.js';
 import { snapchatAttachment, savedStoryMetadata, publicStorySnapMetadata, savedStoryUrl, publicStorySnapUrl } from './providers/snapchat.js';
 import { brands, footer } from './platform-brands.js';
-import { extractLinks, parseSocialUrl } from './previews.js';
+import { extractLinks, parseSocialUrl, hasNativeYouTubeVideo } from './previews.js';
 import { helperUrl } from './adapters.js';
 import { helperModes } from './config.js';
 import { resolveRedditVideo } from './short-links.js';
@@ -370,6 +370,7 @@ async function youtubeMetadata(link, existingEmbeds, fetcher) {
 }
 
 export async function simplePayload(content, modes, existingEmbeds = [], fetcher = fetch) {
+  if (hasNativeYouTubeVideo(content)) return null;
   const links = extractLinks(content).filter(link => modes[link.platform] && modes[link.platform] !== 'off');
   // Native video players cannot be copied into a custom card.
   // Keep native messages intact instead of replacing a playable iframe with a still image.
