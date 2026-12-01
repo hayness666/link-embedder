@@ -11,6 +11,7 @@ import { instagramPayload } from './providers/instagram.js';
 import { shortCaption, shortQuote, sourceText, plain, cardHeading, cardSeparator, cardHeaderComponents } from './card-format.js';
 
 const mediaHosts = {
+  youtube: ['i.ytimg.com', 'img.youtube.com', 'yt3.googleusercontent.com', 'yt3.ggpht.com'],
   pinterest: ['i.pinimg.com'],
   snapchat: ['bolt-gcdn.sc-cdn.net'],
   twitter: ['pbs.twimg.com', 'video.twimg.com'],
@@ -325,6 +326,49 @@ export function incompleteAmazonEmbeds(links, embeds) {
       || ![embed?.image?.url,embed?.thumbnail?.url].some(url => url && validMedia(url,'amazon'));
   });
 }
+function youtubeIdentity(link) {
+  return link?.platform === 'youtube' ? (['video','short','live'].includes(link.kind) ? 'video' : link.kind)+':'+link.id : '';
+}
+
+async function youtubeMetadata(link, existingEmbeds, fetcher) {
+  const identity = youtubeIdentity(link);
+  const sameResource = raw => youtubeIdentity(parseSocialUrl(raw || '')) === identity;
+  const embed = existingEmbeds.find(e => sameResource(e.url));
+  const metadata = {title:embed?.title, name:embed?.author?.name, caption:embed?.description,
+    media:[embed?.image?.url,embed?.thumbnail?.url].filter(url=>validMedia(url,'youtube')).slice(0,1)};
+  if (metadata.title && metadata.media.length) return metadata;
+  const video = identity.startsWith('video:');
+  const url = new URL(video ? 'https://www.youtube.com/oembed' : link.kind==='post'
+    ? `https://www.youtube.com/post/${link.id}` : 'https://www.youtube.com/playlist');
+  if (video) {
+    url.searchParams.set('url',`https://www.youtube.com/watch?v=${link.id}`);
+    url.searchParams.set('format','json');
+  } else if (link.kind==='playlist') url.searchParams.set('list',link.id);
+  const body = await readBounded(url.href,fetcher);
+  if (!body) return metadata;
+  if (video) {
+    try {
+      const data=JSON.parse(body);
+      if (data.provider_name==='YouTube' && data.type==='video') {
+        metadata.title ||= data.title;
+        metadata.name ||= data.author_name;
+        if (!metadata.media.length && validMedia(data.thumbnail_url,'youtube')
+          && new URL(data.thumbnail_url).pathname.split('/')[2]===link.id) metadata.media=[data.thumbnail_url];
+      }
+    } catch { /* Unavailable public metadata leaves a linked card. */ }
+  } else {
+    const tags=readMeta(body);
+    if (sameResource(tags.get('og:url')?.[0])) {
+      const title=tags.get('og:title')?.[0];
+      if (title && !/^(?:YouTube|Sign in.*|.*unavailable)$/i.test(title.trim())) metadata.title ||= title;
+      metadata.caption ||= tags.get('og:description')?.[0];
+      const images=[...new Set(tags.get('og:image') || [])].filter(raw=>validMedia(raw,'youtube')).slice(0,10);
+      if(images.length)metadata.media=images;
+    }
+  }
+  return metadata;
+}
+
 export async function simplePayload(content, modes, existingEmbeds = [], fetcher = fetch) {
   const links = extractLinks(content).filter(link => modes[link.platform] && modes[link.platform] !== 'off');
   // Native video players cannot be copied into a custom card.
@@ -336,6 +380,7 @@ export async function simplePayload(content, modes, existingEmbeds = [], fetcher
   const components = await Promise.all(links.map(async (link, linkIndex) => {
     // Resolution already ran with bounded, same-platform redirects. Preserve an
     // unresolved TikTok share as a usable link with an honest fallback card.
+    if (link.platform === 'youtube') return simpleCard(link,await youtubeMetadata(link,existingEmbeds,fetcher));
     if (link.platform === 'upscrolled') return simpleCard(link,await fetchUpscrolled(link.url,fetcher));
     if (link.platform === 'tiktok' && link.kind === 'share') return simpleCard(link);
     if (link.platform === 'snapchat' && ['saved story','story snap'].includes(link.kind)) {

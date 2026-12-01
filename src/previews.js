@@ -1,6 +1,6 @@
 // Only canonical content routes. No HTTP fetch, redirect resolution, scraping or cookies.
 import { brands } from './platform-brands.js';
-import { cleanPublicUrl, isAmazonHost, parseAmazonProduct } from './urls.js';
+import { cleanPublicUrl, isAmazonHost, parseAmazonProduct, parseYouTubeUrl } from './urls.js';
 import { parseAdditional, helperUrl } from './adapters.js';
 const hosts = {
   'instagram.com': 'instagram', 'www.instagram.com': 'instagram',
@@ -8,6 +8,8 @@ const hosts = {
   'facebook.com': 'facebook', 'www.facebook.com': 'facebook', 'm.facebook.com': 'facebook'
 };
 export function parseSocialUrl(raw) {
+  const youtube = parseYouTubeUrl(raw);
+  if (youtube) return youtube;
   const u = cleanPublicUrl(raw);
   if (!u) return null;
   if (isAmazonHost(u.hostname)) return parseAmazonProduct(u);

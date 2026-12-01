@@ -1,7 +1,7 @@
 import {refreshReopenedThreadMessage} from './thread-routing.js';
 import {createFacebedFacebookPreview,eligibleFacebedFacebookLink} from './providers/facebook-facebed-preview.js';
 import facebedPublicSharing from './facebook-facebed-allowlist.json' with {type:'json'};
-import { cleanThreadsLinks } from './urls.js';
+import { cleanThreadsLinks, cleanYouTubeLinks } from './urls.js';
 import { buildPayload, extractLinks } from './previews.js';
 import {shortLinks,shortFamily,expandShortLinks,expandRedditNativeShares,amazonShareContext} from './short-links.js';
 import { waitForFacebookPreview, cleanFacebookPhotoSets } from './providers/facebook.js';
@@ -114,9 +114,9 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
       }
       if (!payload) return;
       // Preserve surrounding prose; validated Amazon shares display their product URL.
-      if (payload.flags === 32768 && payload.components[0]?.type === 10) payload.components[0].content = cleanThreadsLinks(amazonContext.display);
+      if (payload.flags === 32768 && payload.components[0]?.type === 10) payload.components[0].content = cleanYouTubeLinks(cleanThreadsLinks(amazonContext.display));
       if (config.repostEnabled) {
-        if (repost) await repost(message, payload, cleanThreadsLinks(amazonContext.display));
+        if (repost) await repost(message, payload, cleanYouTubeLinks(cleanThreadsLinks(amazonContext.display)));
         return; // Replacement-only mode never falls back to a separate message.
       }
       await message.channel.send(payload);
