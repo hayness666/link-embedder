@@ -54,7 +54,7 @@ export function parseSocialUrl(raw) {
   return { platform, kind, url: `https://www.${platform}.com${path}${query}` };
 }
 
-export function extractLinks(content) {
+export function extractLinks(content, limit = 5) {
   // Honor explicit embed suppression, spoilers and code. Ignore masked links too.
   const visible = content.slice(0, 10000)
     .replace(/```[\s\S]*?(?:```|$)/g, ' ')
@@ -66,12 +66,17 @@ export function extractLinks(content) {
   for (const match of visible.matchAll(/https:\/\/[^\s<>]+/gi)) {
     const link = parseSocialUrl(match[0].replace(/[.,!?;:)\]}]+$/, ''));
     if (link) links.set(link.url, link);
-    if (links.size === 5) break;
+    if (links.size === limit) break;
   }
   return [...links.values()];
 }
 
+export function hasNativeYouTubeVideo(content) {
+  return extractLinks(content, Infinity).some(link => link.platform === 'youtube' && ['video', 'short'].includes(link.kind));
+}
+
 export function buildPayload(content, modes, existingEmbeds = []) {
+  if (hasNativeYouTubeVideo(content)) return null;
   const proxyModes = ['facebed', 'oginstagram', 'fxtiktok', 'fxembed', 'vxreddit', 'fzthreads'];
   const links = extractLinks(content).filter(link => ['card', 'native', ...proxyModes].includes(modes[link.platform]))
     .filter(link => !(modes[link.platform] === 'native' && existingEmbeds.some(embed => parseSocialUrl(embed.url ?? '')?.url === link.url)));
