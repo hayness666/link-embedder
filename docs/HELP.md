@@ -28,6 +28,8 @@ Production scope uses empty `TEST_GUILD_ID` and `TEST_CHANNEL_IDS`. Optional tes
 
 ## Supported previews
 
+**YouTube:** The bot builds linked cards for regular videos, Shorts, playlists, livestream links, and Community posts (including photo posts). It expands `youtu.be` URLs, removes known tracking parameters, and keeps playback and post selectors. Titles and images depend on available public metadata. Videos and full photo posts open on YouTube; the card is not a player. Channel pages without a specific post stay untouched.
+
 Cards share the same layout.
 
 With `REPOST_AS_AUTHOR=yes`, eligible messages are replaced through an author-style webhook. The replacement must be confirmed before deleting the original. If replacement is unavailable, the bot does not send a separate reply. Network ambiguity is handled conservatively to avoid deleting the only confirmed copy. Discord shows the APP badge. No extra “Reposted by Link Embedder” line is appended.
