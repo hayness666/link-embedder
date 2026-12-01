@@ -37,6 +37,9 @@ The original site is the source unless a third-party helper is named.
 | ✅ TikTok | [tnktok.com](https://github.com/okdargy/fxTikTok) |
 | ✅ Twitter | [fxtwitter.com](https://github.com/FxEmbed/FxEmbed) |
 | ✅ UpScrolled | Public metadata |
+| ✅ YouTube playlists, `/live/` links, and Community posts | Public metadata |
+
+Regular YouTube videos and Shorts stay in the original message and use Discord's own previews.
 
 See [HELP](docs/HELP.md) for supported routes and private-content limits.
 
