@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readConfig} from '../../src/config.js';
 import {parseSocialUrl} from '../../src/previews.js';
-import {cleanCardLinks} from '../../src/repost.js';
-import {shortFamily,expandShortLinks} from '../../src/short-links.js';
 import {createHandler} from '../../src/handler.js';
 import {cleanYouTubeLinks,normalizeYouTubeUrl} from '../../src/urls.js';
 import {simplePayload} from '../../src/simple-cards.js';
@@ -28,31 +26,27 @@ test('keeps surrounding text and honors spoiler, code, and embed suppression',()
 });
 
 
-test('YouTube cards use first-party metadata and retain playback context in the title link',async()=>{
- const config=readConfig({YOUTUBE_MODE:'native'});
- assert.equal(config.modes.youtube,'card');
- assert.equal(shortFamily(short),null);
- assert.equal(await expandShortLinks(short,config.modes,()=>assert.fail('No redirect request')),short);
- assert.equal(cleanCardLinks(short),long);
- assert.equal(parseSocialUrl(short).url,long);
- const payload=await simplePayload(short,config.modes,[],async(url,options)=>{
-  const u=new URL(url);
-  assert.equal(u.origin+u.pathname,'https://www.youtube.com/oembed');
-  assert.equal(u.searchParams.get('url'),'https://www.youtube.com/watch?v=aqz-KE-bpKQ');
-  assert.equal(options.redirect,'error');
-  return Response.json({provider_name:'YouTube',type:'video',title:'Space garden',author_name:'Garden',thumbnail_url:'https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg'});
- });
- assert.equal(payload.flags,32768);
- const card=payload.components[1];
- assert.match(card.components[0].content,/Space garden/);
- assert.ok(card.components[0].content.includes(long));
- assert.equal(card.components.find(x=>x.type===12).items.length,1);
+test('regular videos and Shorts keep the original message and native preview',async()=>{
+ const sources=[short,long,'https://youtube.com/shorts/aqz-KE-bpKQ?si=share'];
+ const playlist='https://youtube.com/playlist?list=PLgarden&si=share';
+ for (const options of [{},{REPOST_AS_AUTHOR:'yes'}]) {
+  const config=readConfig(options);
+  const calls=[];
+  const unexpected=()=>{calls.push('unexpected');};
+  const handler=createHandler(config,{canSend:()=>true,repost:unexpected,makeCardPayload:unexpected,expandLinks:unexpected});
+  for (const raw of [...sources,...sources.map(url=>playlist+' '+url)]) {
+   const message={id:'5',guildId:'1',channelId:'2',author:{bot:false},content:'Garden: '+raw,channel:{send:unexpected}};
+   await handler(message);
+   assert.equal(message.content,'Garden: '+raw);
+   assert.equal(await simplePayload(message.content,config.modes,[],unexpected),null);
+   assert.deepEqual(calls,[]);
+  }
+ }
 });
 
-test('handler posts YouTube cards for videos, Shorts, playlists and Community photos',async()=>{
+test('handler posts YouTube cards for livestreams, playlists and Community photos',async()=>{
  const cases=[
-  [short,long,'YouTube Video'],
-  ['https://youtube.com/shorts/aqz-KE-bpKQ?si=share','https://youtube.com/shorts/aqz-KE-bpKQ','YouTube Short'],
+  ['https://youtube.com/live/aqz-KE-bpKQ?si=share&t=30','https://youtube.com/live/aqz-KE-bpKQ?t=30','YouTube Live'],
   ['https://youtube.com/playlist?list=PLgarden&si=share','https://youtube.com/playlist?list=PLgarden','YouTube Playlist'],
   ['https://www.youtube.com/post/UgkxGardenPhotos?si=share&img_index=2','https://www.youtube.com/post/UgkxGardenPhotos?img_index=2','YouTube Community Post'],
   ['https://www.youtube.com/@Garden/community?lb=UgkxGardenPhotos&utm_source=share','https://www.youtube.com/@Garden/community?lb=UgkxGardenPhotos','YouTube Community Post']
