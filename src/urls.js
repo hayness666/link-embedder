@@ -59,3 +59,42 @@ export function stripTrackingParameters(u) {
   }
   return u;
 }
+
+
+const youtubeHosts = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com']);
+const youtubeVideoId = /^[A-Za-z0-9_-]{11}$/;
+export function normalizeYouTubeUrl(raw) {
+  if (typeof raw !== 'string' || raw.length > 2048 || /[\\\u0000-\u0020]/.test(raw)) return null;
+  const host = /^https:\/\/([a-z0-9.-]+)(?=[/?#]|$)/i.exec(raw)?.[1]?.toLowerCase();
+  if (host !== 'youtu.be' && !youtubeHosts.has(host)) return null;
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  let result = url;
+  const path = url.pathname.replace(/\/$/, '');
+  if (host === 'youtu.be') {
+    const id = path.slice(1);
+    if (!youtubeVideoId.test(id)) return null;
+    result = new URL('https://www.youtube.com/watch');
+    result.searchParams.set('v', id);
+    for (const [key, value] of url.searchParams) if (key !== 'v') result.searchParams.append(key, value);
+    result.hash = url.hash;
+  } else if (path === '/watch') {
+    if (url.searchParams.getAll('v').length !== 1 || !youtubeVideoId.test(url.searchParams.get('v'))) return null;
+  } else if (path === '/playlist') {
+    if (url.searchParams.getAll('list').length !== 1 || !/^[A-Za-z0-9_-]{1,150}$/.test(url.searchParams.get('list'))) return null;
+  } else if (/^\/(?:@[^/]+|(?:channel|c|user)\/[A-Za-z0-9_.-]+)\/(?:community|posts)$/.test(path)) {
+    if (url.searchParams.getAll('lb').length !== 1 || !/^[A-Za-z0-9_-]{1,150}$/.test(url.searchParams.get('lb'))) return null;
+  } else if (!/^\/(?:(?:shorts|live)\/[A-Za-z0-9_-]{11}|post\/[A-Za-z0-9_-]{1,150})$/.test(path)) return null;
+  const before = result.search;
+  stripTrackingParameters(result);
+  return host === 'youtu.be' || result.search !== before ? result.href : raw;
+}
+
+export function cleanYouTubeLinks(content) {
+  return content.replace(/```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|\|\|[\s\S]*?(?:\|\||$)|<[^>]*>|\[(?:\\.|[^\]\\\n])*\]\([^\n]*?\)|https:\/\/[^\s<>]+/gi, token => {
+    if (!/^https:\/\//i.test(token)) return token;
+    const raw = token.replace(/[.,!?;:)\]}]+$/, '');
+    const normalized = normalizeYouTubeUrl(raw);
+    return normalized ? normalized + token.slice(raw.length) : token;
+  });
+}
