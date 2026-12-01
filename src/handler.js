@@ -2,7 +2,7 @@ import {refreshReopenedThreadMessage} from './thread-routing.js';
 import {createFacebedFacebookPreview,eligibleFacebedFacebookLink} from './providers/facebook-facebed-preview.js';
 import facebedPublicSharing from './facebook-facebed-allowlist.json' with {type:'json'};
 import { cleanThreadsLinks, cleanYouTubeLinks } from './urls.js';
-import { buildPayload, extractLinks } from './previews.js';
+import { buildPayload, extractLinks, hasNativeYouTubeVideo } from './previews.js';
 import {shortLinks,shortFamily,expandShortLinks,expandRedditNativeShares,amazonShareContext} from './short-links.js';
 import { waitForFacebookPreview, cleanFacebookPhotoSets } from './providers/facebook.js';
 import { simplePayload, simpleCard, mergeAmazonEmbeds, incompleteAmazonEmbeds, incompletePinterestEmbeds } from './simple-cards.js';
@@ -21,6 +21,8 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
       || message.author?.bot || message.webhookId || message.system || message.flags?.has(4)) return;
     try { message=await refreshReopenedThreadMessage(message); } catch { return; }
     if (!message || !canSend(message)) return;
+    // Leave Discord's native video previews and original author controls intact.
+    if (hasNativeYouTubeVideo(message.content ?? '')) return;
     const originalLinks = extractLinks(message.content ?? '');
     const facebookPost = originalLinks.some(link => link.platform === 'facebook' && link.kind !== 'reel');
     if (facebookPost && (!config.modes.facebook || config.modes.facebook === 'off' || originalLinks.length !== 1 || !config.repostEnabled || !repost)) return;
@@ -72,6 +74,7 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
           }
         }
       }
+      if (hasNativeYouTubeVideo(expanded)) return;
       const expandedFacebook = extractLinks(expanded).filter(link => link.platform === 'facebook');
       if (expandedFacebook.length && !(expandedFacebook.length === 1 && expandedFacebook[0].kind === 'reel' && config.modes.facebook === 'facebed')) {
         if (extractLinks(expanded).length !== 1 || !config.modes.facebook || config.modes.facebook === 'off' || !config.repostEnabled || !repost) return;
