@@ -28,7 +28,7 @@ Production scope uses empty `TEST_GUILD_ID` and `TEST_CHANNEL_IDS`. Optional tes
 
 ## Supported previews
 
-**YouTube:** The bot builds linked cards for regular videos, Shorts, playlists, livestream links, and Community posts (including photo posts). It expands `youtu.be` URLs, removes known tracking parameters, and keeps playback and post selectors. Titles and images depend on available public metadata. Videos and full photo posts open on YouTube; the card is not a player. Channel pages without a specific post stay untouched.
+**YouTube:** Regular videos (including `youtu.be` links) and Shorts stay in your original Discord message with the link unchanged. Discord handles those previews, and its normal Edit and Delete controls still work. If you share one alongside another link, the bot leaves the whole message alone. Playlists, `/live/` links, and Community posts (including photo posts) still get linked cards. The bot removes known tracking from those links and keeps timestamps and post selectors. Card details depend on available public metadata. Channel pages stay untouched.
 
 Cards share the same layout.
 
