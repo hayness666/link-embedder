@@ -6,7 +6,7 @@ export function readConfig(env) {
   const channels = (env.TEST_CHANNEL_IDS ?? env.DISCORD_CHANNEL_IDS ?? '').split(',').map(s => s.trim()).filter(Boolean);
   if (channels.some(id => !snowflake.test(id)) || (channels.length && !testGuildId)) throw new Error('Test channels require valid IDs and a test server.');
   const repostEnabled = env.REPOST_AS_AUTHOR === 'yes';
-  const modes = {};
+  const modes = {youtube: 'card'};
   for (const platform of ['snapchat', 'pinterest', 'threads', 'instagram', 'tiktok', 'facebook', 'amazon', 'twitter', 'bluesky', 'reddit', 'upscrolled', ]) {
     const sharingApproved = env.PROVIDER_SHARING_APPROVED === 'yes' || (platform === 'instagram' && env.INSTAGRAM_SHARING_APPROVED === 'yes');
     const defaultMode = platform === 'amazon' ? 'native'

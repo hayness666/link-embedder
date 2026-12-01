@@ -90,6 +90,18 @@ export function normalizeYouTubeUrl(raw) {
   return host === 'youtu.be' || result.search !== before ? result.href : raw;
 }
 
+export function parseYouTubeUrl(raw) {
+  const normalized = normalizeYouTubeUrl(raw);
+  if (!normalized) return null;
+  const url = new URL(normalized);
+  const path = url.pathname.replace(/\/$/, '');
+  const [route, segment] = path.slice(1).split('/');
+  const kind = ({watch:'video',shorts:'short',live:'live',playlist:'playlist',post:'post'})[route] || 'post';
+  const id = route === 'watch' ? url.searchParams.get('v') : route === 'playlist' ? url.searchParams.get('list')
+    : ['shorts','live','post'].includes(route) ? segment : url.searchParams.get('lb');
+  return {platform:'youtube',kind,id,url:url.href};
+}
+
 export function cleanYouTubeLinks(content) {
   return content.replace(/```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|\|\|[\s\S]*?(?:\|\||$)|<[^>]*>|\[(?:\\.|[^\]\\\n])*\]\([^\n]*?\)|https:\/\/[^\s<>]+/gi, token => {
     if (!/^https:\/\//i.test(token)) return token;

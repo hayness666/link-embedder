@@ -1,5 +1,6 @@
 // Representative site brand colors; Discord places the accent on the left.
 export const brands = {
+  youtube: {name:'YouTube', color:0xff0033},
   snapchat: {emoji:'snapchat:1558173235592429760',name:'Snapchat',color:0xfffc00},
   pinterest: {name:'Pinterest', color:0xe60023},
   threads: {emoji:'threadslogo:1562675521857519626', name:'Threads', color:0x181818},

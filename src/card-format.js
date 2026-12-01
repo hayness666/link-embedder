@@ -88,7 +88,8 @@ export function cardHeading(link, title = '') {
   const facebookKind = canonical.platform === 'facebook' ? ({photo:'Photo',post:'Post',story:'Story',profile:'Profile','profile or page':'Profile or Page',group:'Group',listing:'Marketplace Listing',event:'Event',collection:'Video Collection',album:'Album',link:'Link',video:'Video'}[canonical.kind]) : null;
   const instagramKind = canonical.platform === 'instagram' ? ({story:'Story',highlight:'Highlight',profile:'Profile'}[canonical.kind]) : null;
   const snapchatLabel = canonical.platform === 'snapchat' ? (canonical.kind === 'spotlight' ? 'Snapchat Spotlight' : 'Snapchat Story') : '';
-  const label = title || snapchatLabel || (instagramKind ? `Instagram ${instagramKind}` : '') || (facebookKind ? `Facebook ${facebookKind}` : '') || (canonical.platform === 'twitter' ? (({space:'Twitter Space',list:'Twitter List',community:'Twitter Community'}[canonical.kind] || 'Twitter Post')) : canonical.platform === 'bluesky' ? 'Bluesky Post' : `${brand} ${kind}`);
+  const youtubeLabel = canonical.platform === 'youtube' ? ({video:'YouTube Video',short:'YouTube Short',live:'YouTube Live',playlist:'YouTube Playlist',post:'YouTube Community Post'}[canonical.kind]) : '';
+  const label = title || youtubeLabel || snapchatLabel || (instagramKind ? `Instagram ${instagramKind}` : '') || (facebookKind ? `Facebook ${facebookKind}` : '') || (canonical.platform === 'twitter' ? (({space:'Twitter Space',list:'Twitter List',community:'Twitter Community'}[canonical.kind] || 'Twitter Post')) : canonical.platform === 'bluesky' ? 'Bluesky Post' : `${brand} ${kind}`);
   const safe = plain(shortTitle(label)).replace(/[\[\]]/g,c=>'\\'+c);
   return `**[${safe}](<${canonical.url.replace(/[()]/g,c=>encodeURIComponent(c).replace('(', '%28').replace(')', '%29'))}>)**`;
 }

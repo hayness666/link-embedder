@@ -21,9 +21,7 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
       || message.author?.bot || message.webhookId || message.system || message.flags?.has(4)) return;
     try { message=await refreshReopenedThreadMessage(message); } catch { return; }
     if (!message || !canSend(message)) return;
-    const source = message.content ?? '';
-    const cleanYouTube = cleanYouTubeLinks(source);
-    const originalLinks = extractLinks(source);
+    const originalLinks = extractLinks(message.content ?? '');
     const facebookPost = originalLinks.some(link => link.platform === 'facebook' && link.kind !== 'reel');
     if (facebookPost && (!config.modes.facebook || config.modes.facebook === 'off' || originalLinks.length !== 1 || !config.repostEnabled || !repost)) return;
     const time = now();
@@ -42,26 +40,13 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
     if (seen.has(message.id) || cooldown.has(message.channelId) || state.recent.length >= 20) return;
     const nativeLinks = originalLinks.some(link => config.modes[link.platform] === 'native');
     let payload = buildPayload(message.content ?? '', config.modes, message.embeds ?? []);
-    const needsOtherPreview = Boolean(payload || facebookPost || nativeLinks || shortLinks(source).length);
-    if (!needsOtherPreview && (cleanYouTube === source || cleanYouTube.length > 2000)) return;
+    if (!payload && !facebookPost && !nativeLinks && !shortLinks(message.content ?? '').length) return;
     seen.set(message.id, time + 600000);
     if (seen.size > 1000) seen.delete(seen.keys().next().value);
     cooldown.set(message.channelId, time + 3000);
     state.recent.push(time);
     state.lastActive = time;
     try {
-      if (!needsOtherPreview) {
-        if (config.repostEnabled) {
-          if (repost) await repost(message, {}, cleanYouTube);
-        } else {
-          await message.channel.send({
-            content: cleanYouTube,
-            allowedMentions: {parse: [], repliedUser: false},
-            reply: {messageReference: message.id, failIfNotExists: false}
-          });
-        }
-        return;
-      }
       if (facebookPost) {
         const publicLink=eligibleFacebedFacebookLink(originalLinks[0]?.url);
         const usePublicHelper=config.modes.facebook==='facebed'&&publicLink&&(publicKinds.has(publicLink.kind)||publicSources.has(publicLink.url));

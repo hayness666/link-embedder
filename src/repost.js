@@ -130,12 +130,14 @@ export function createReposter(user, log = () => {}, owners = null) {
 }
 
 import {shortFamily} from './short-links.js';
-import {stripTrackingParameters} from './urls.js';
+import {normalizeYouTubeUrl, stripTrackingParameters} from './urls.js';
 const tokens=/```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|\|\|[\s\S]*?(?:\|\||$)|<[^>]*>|\[[^\]]*\]\([^)]*\)|https:\/\/[^\s<>]+/gi;
 export function cleanCardLinks(content) {
  return content.replace(tokens,token=>{
   if(!token.startsWith('https://'))return token;
   const raw=token.replace(/[.,!?;:)\]}]+$/,'');
+  const youtube=normalizeYouTubeUrl(raw);
+  if(youtube)return youtube+token.slice(raw.length);
   const link=parseSocialUrl(raw);
   if(!link&&!shortFamily(raw))return token;
   const u=stripTrackingParameters(new URL(raw));
