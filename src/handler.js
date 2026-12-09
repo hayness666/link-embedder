@@ -113,7 +113,7 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
       }) || payload;
       if (oversizedFacebookReel) {
         await message.channel.send({
-          content: 'This Facebook Reel is too large to preview here. You can still open it from the original link.',
+          content: 'Reel file size too large for embedded preview.',
           reply: {messageReference:message.id,failIfNotExists:true},
           allowedMentions: {parse:[],repliedUser:false},
         });

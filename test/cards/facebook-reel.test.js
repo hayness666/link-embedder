@@ -76,7 +76,7 @@ test('oversized Reels leave the original post intact and get one reply without a
   await handler(message);
   assert.equal(reposts,0);
   assert.deepEqual(sent,[{
-   content:'This Facebook Reel is too large to preview here. You can still open it from the original link.',
+   content:'Reel file size too large for embedded preview.',
    reply:{messageReference:'123',failIfNotExists:true},
    allowedMentions:{parse:[],repliedUser:false},
   }]);
