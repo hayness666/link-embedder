@@ -101,20 +101,20 @@ export function facebookReelVideo(raw) {
   } catch { return false; }
 }
 
-export async function facebookReelAttachment(url, fetcher, budget) {
+export async function facebookReelAttachment(url, fetcher, budget, onTooLarge = () => {}) {
   if (!facebookReelVideo(url) || budget.remaining <= 0) return null;
   let response;
   try {
     response = await fetcher(url, {redirect:'error',signal:AbortSignal.timeout(8000),headers:{Accept:'video/mp4'}});
     if (!response.ok || response.redirected || (response.url && response.url !== url)
-      || !/^video\/mp4(?:;|$)/i.test(response.headers.get('content-type') || '')
-      || Number(response.headers.get('content-length')) > budget.remaining) return null;
+      || !/^video\/mp4(?:;|$)/i.test(response.headers.get('content-type') || '')) return null;
+    if (Number(response.headers.get('content-length')) > budget.remaining) { onTooLarge(); return null; }
     const reader=response.body.getReader(), chunks=[]; let size=0;
     try {
       while (true) {
         const {done,value}=await reader.read(); if(done)break;
         // Shared request budget is decremented before accepting each chunk.
-        if(value.byteLength>budget.remaining){budget.remaining=0;return null;}
+        if(value.byteLength>budget.remaining){budget.remaining=0;onTooLarge();return null;}
         budget.remaining-=value.byteLength; size+=value.byteLength; chunks.push(value);
       }
     } finally { await reader.cancel().catch(()=>{}); }

@@ -58,3 +58,27 @@ test('original and resolved Facebook Reels reach Facebed through the full handle
   assert.equal(built,1);assert.equal(sent.files[0].name,'facebook-reel-0.mp4');
  }
 });
+
+test('oversized Reels leave the original post intact and get one reply without a ping',async()=>{
+ const {createHandler}=await import('../../src/handler.js');
+ const bytes=new Uint8Array(8*1024*1024+1);
+ for(const headers of [{'content-length':String(bytes.length)},{}]){
+  let reposts=0;
+  const sent=[];
+  const config=readConfig({PROVIDER_SHARING_APPROVED:'yes',REPOST_AS_AUTHOR:'yes'});
+  const handler=createHandler(config,{canSend:()=>true,expandLinks:async()=>url,
+   makeCardPayload:(content,modes,embeds,_fetcher,options)=>simplePayload(content,modes,embeds,async u=>u===video
+    ? new Response(bytes,{headers:{'content-type':'video/mp4',...headers}})
+    : new Response(html(),{headers:{'content-type':'text/html'}}),options),
+   repost:async()=>{reposts++;}});
+  const message={id:'123',guildId:'456',channelId:'789',content:'https://www.facebook.com/share/r/ExampleShare',author:{bot:false},flags:{has:()=>false},embeds:[],channel:{send:async body=>sent.push(body)}};
+  await handler(message);
+  await handler(message);
+  assert.equal(reposts,0);
+  assert.deepEqual(sent,[{
+   content:'Reel file size too large for embedded preview.',
+   reply:{messageReference:'123',failIfNotExists:true},
+   allowedMentions:{parse:[],repliedUser:false},
+  }]);
+ }
+});
