@@ -369,7 +369,7 @@ async function youtubeMetadata(link, existingEmbeds, fetcher) {
   return metadata;
 }
 
-export async function simplePayload(content, modes, existingEmbeds = [], fetcher = fetch) {
+export async function simplePayload(content, modes, existingEmbeds = [], fetcher = fetch, { onOversizedFacebookReel } = {}) {
   if (hasNativeYouTubeVideo(content)) return null;
   const links = extractLinks(content).filter(link => modes[link.platform] && modes[link.platform] !== 'off');
   // Native video players cannot be copied into a custom card.
@@ -500,7 +500,9 @@ export async function simplePayload(content, modes, existingEmbeds = [], fetcher
       if (attachmentSlots <= 0) return simpleCard(link,{...metadata,media:[]});
       attachmentSlots--;
       const source = metadata.media[0];
-      const data = await (link.platform === 'facebook' ? facebookReelAttachment : snapchatAttachment)(source, fetcher, mediaBudget);
+      const data = link.platform === 'facebook'
+        ? await facebookReelAttachment(source, fetcher, mediaBudget, onOversizedFacebookReel)
+        : await snapchatAttachment(source, fetcher, mediaBudget);
       if (!data) return simpleCard(link, {...metadata,media:[]});
       const name = `${link.platform === 'facebook' ? 'facebook-reel' : 'spotlight'}-${linkIndex}.mp4`;
       files.push({attachment:data,name,contentType:'video/mp4'});
