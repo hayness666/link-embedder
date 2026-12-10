@@ -275,6 +275,7 @@ export function simpleCard(link, metadata = null) {
   let destination = '';
   try { const u = new URL(metadata?.destinationUrl); if (link.platform === 'reddit' && u.protocol === 'https:' && !u.username && !u.password && !u.port && !/[<>\s]/.test(metadata.destinationUrl)) destination = u.href; } catch {}
   const text = content => ({type: 10, content});
+  const oversizedReel = link.platform === 'facebook' && link.kind === 'reel' && metadata?.oversizedReel === true;
   const quote = metadata?.quote;
   const quotedUrl = typeof quote?.url === 'string' ? parseSocialUrl(quote.url) : null;
   const quoteText = textFirst && (quotedUrl?.platform === link.platform || (link.platform === 'threads' && quote?.threadsQuote === true))
@@ -283,10 +284,11 @@ export function simpleCard(link, metadata = null) {
     ...cardHeaderComponents(cardHeading(link,title)||(titleLine?`**${titleLine}**`:''),authorLine),
     ...(spaceUrl ? [text(`[Open Space ↗](<${spaceUrl}>)`)] : []),
     ...(textFirst && caption && caption !== shortCaption(metadata?.title || '') ? [text(caption)] : []),
-    ...(media.length ? [{type:12,items:media.map(url => ({media:{url}}))}] : []),
+    ...(oversizedReel ? [text('Reel file size too large for embedded preview.')] :
+      media.length ? [{type:12,items:media.map(url => ({media:{url}}))}] : []),
     ...(!textFirst && caption && caption !== shortCaption(metadata?.title || '') ? [text(caption)] : []),
     ...(destination ? [text(displayUrl(destination.replace(/[()]/g,c=>c==='('?'%28':'%29')))] : []),
-    ...(!spaceUrl && !media.length && !caption && !destination && !metadata?.nativeAvailable ? [text(link.platform === 'reddit' && /^https:\/\/v\.redd\.it\/[a-z0-9]+\/?$/i.test(metadata?.videoPage || '') ? `[View video on Reddit ↗](<${metadata.videoPage}>)` : link.platform === 'facebook' ? `${({reel:'Reel',photo:'Photo',post:'Story',story:'Story',video:'Video',group:'Group',listing:'Listing',event:'Event',album:'Album',profile:'Profile','profile or page':'Profile or page',collection:'Video collection',link:'Link'}[link.kind] || 'Media')} preview unavailable.` : 'Media preview unavailable.')] : []),
+    ...(!spaceUrl && !oversizedReel && !media.length && !caption && !destination && !metadata?.nativeAvailable ? [text(link.platform === 'reddit' && /^https:\/\/v\.redd\.it\/[a-z0-9]+\/?$/i.test(metadata?.videoPage || '') ? `[View video on Reddit ↗](<${metadata.videoPage}>)` : link.platform === 'facebook' ? `${({reel:'Reel',photo:'Photo',post:'Story',story:'Story',video:'Video',group:'Group',listing:'Listing',event:'Event',album:'Album',profile:'Profile','profile or page':'Profile or page',collection:'Video collection',link:'Link'}[link.kind] || 'Media')} preview unavailable.` : 'Media preview unavailable.')] : []),
     ...(link.platform === 'twitter' ? [...new Set((metadata?.spaces || []).map(twitterSpaceUrl).filter(Boolean))].slice(0,3).map(url=>text(`**[Twitter Space](<${url}>)**`)) : []),
     ...(quoteText ? [text(quoteText)] : []),
     cardSeparator(true),
@@ -369,7 +371,7 @@ async function youtubeMetadata(link, existingEmbeds, fetcher) {
   return metadata;
 }
 
-export async function simplePayload(content, modes, existingEmbeds = [], fetcher = fetch, { onOversizedFacebookReel } = {}) {
+export async function simplePayload(content, modes, existingEmbeds = [], fetcher = fetch) {
   if (hasNativeYouTubeVideo(content)) return null;
   const links = extractLinks(content).filter(link => modes[link.platform] && modes[link.platform] !== 'off');
   // Native video players cannot be copied into a custom card.
@@ -500,10 +502,11 @@ export async function simplePayload(content, modes, existingEmbeds = [], fetcher
       if (attachmentSlots <= 0) return simpleCard(link,{...metadata,media:[]});
       attachmentSlots--;
       const source = metadata.media[0];
+      let oversizedReel = false;
       const data = link.platform === 'facebook'
-        ? await facebookReelAttachment(source, fetcher, mediaBudget, onOversizedFacebookReel)
+        ? await facebookReelAttachment(source, fetcher, mediaBudget, () => { oversizedReel = true; })
         : await snapchatAttachment(source, fetcher, mediaBudget);
-      if (!data) return simpleCard(link, {...metadata,media:[]});
+      if (!data) return simpleCard(link, {...metadata,media:[],oversizedReel});
       const name = `${link.platform === 'facebook' ? 'facebook-reel' : 'spotlight'}-${linkIndex}.mp4`;
       files.push({attachment:data,name,contentType:'video/mp4'});
       const card = simpleCard(link, metadata);
