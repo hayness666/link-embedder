@@ -62,7 +62,7 @@ test('original and resolved Facebook Reels reach Facebed through the full handle
 test('oversized Reels replace only the video slot and use the normal repost path',async()=>{
  const {createHandler}=await import('../../src/handler.js');
  const bytes=new Uint8Array(8*1024*1024+1);
- const notice='Reel file size too large for embedded preview.';
+ const notice='Reel too long for embedded preview.';
  const ordinary=await simplePayload(url,{facebook:'facebed'},[],async u=>u===video
   ? new Response(mp4,{headers:{'content-type':'video/mp4'}})
   : new Response(html(),{headers:{'content-type':'text/html'}}));
