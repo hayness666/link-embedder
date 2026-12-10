@@ -284,7 +284,7 @@ export function simpleCard(link, metadata = null) {
     ...cardHeaderComponents(cardHeading(link,title)||(titleLine?`**${titleLine}**`:''),authorLine),
     ...(spaceUrl ? [text(`[Open Space ↗](<${spaceUrl}>)`)] : []),
     ...(textFirst && caption && caption !== shortCaption(metadata?.title || '') ? [text(caption)] : []),
-    ...(oversizedReel ? [text('Reel file size too large for embedded preview.')] :
+    ...(oversizedReel ? [text('Reel too long for embedded preview.')] :
       media.length ? [{type:12,items:media.map(url => ({media:{url}}))}] : []),
     ...(!textFirst && caption && caption !== shortCaption(metadata?.title || '') ? [text(caption)] : []),
     ...(destination ? [text(displayUrl(destination.replace(/[()]/g,c=>c==='('?'%28':'%29')))] : []),
