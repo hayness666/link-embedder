@@ -107,18 +107,7 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
         }
       }
       const amazonContext = amazonShareContext(message.content ?? '', availableEmbeds, resolvedShares);
-      let oversizedFacebookReel = false;
-      payload = await makeCardPayload(expanded, config.modes, amazonContext.embeds, undefined, {
-        onOversizedFacebookReel: () => { oversizedFacebookReel = true; },
-      }) || payload;
-      if (oversizedFacebookReel) {
-        await message.channel.send({
-          content: 'Reel file size too large for embedded preview.',
-          reply: {messageReference:message.id,failIfNotExists:true},
-          allowedMentions: {parse:[],repliedUser:false},
-        });
-        return;
-      }
+      payload = await makeCardPayload(expanded, config.modes, amazonContext.embeds) || payload;
       if (keepNative && config.repostEnabled) return;
       if (keepNative) {
         if (payload?.flags === 32768) {

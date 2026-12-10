@@ -59,26 +59,33 @@ test('original and resolved Facebook Reels reach Facebed through the full handle
  }
 });
 
-test('oversized Reels leave the original post intact and get one reply without a ping',async()=>{
+test('oversized Reels replace only the video slot and use the normal repost path',async()=>{
  const {createHandler}=await import('../../src/handler.js');
  const bytes=new Uint8Array(8*1024*1024+1);
+ const notice='Reel file size too large for embedded preview.';
+ const ordinary=await simplePayload(url,{facebook:'facebed'},[],async u=>u===video
+  ? new Response(mp4,{headers:{'content-type':'video/mp4'}})
+  : new Response(html(),{headers:{'content-type':'text/html'}}));
+ const card=ordinary.components[1];
+ const expected={...card,components:card.components.map(c=>c.type===12?{type:10,content:notice}:c)};
  for(const headers of [{'content-length':String(bytes.length)},{}]){
-  let reposts=0;
-  const sent=[];
+  const reposts=[], sent=[];
   const config=readConfig({PROVIDER_SHARING_APPROVED:'yes',REPOST_AS_AUTHOR:'yes'});
   const handler=createHandler(config,{canSend:()=>true,expandLinks:async()=>url,
-   makeCardPayload:(content,modes,embeds,_fetcher,options)=>simplePayload(content,modes,embeds,async u=>u===video
+   makeCardPayload:(content,modes,embeds)=>simplePayload(content,modes,embeds,async u=>u===video
     ? new Response(bytes,{headers:{'content-type':'video/mp4',...headers}})
-    : new Response(html(),{headers:{'content-type':'text/html'}}),options),
-   repost:async()=>{reposts++;}});
-  const message={id:'123',guildId:'456',channelId:'789',content:'https://www.facebook.com/share/r/ExampleShare',author:{bot:false},flags:{has:()=>false},embeds:[],channel:{send:async body=>sent.push(body)}};
+    : new Response(html(),{headers:{'content-type':'text/html'}})),
+   repost:async(_message,payload)=>reposts.push(payload)});
+  const original='https://www.facebook.com/share/r/ExampleShare';
+  const message={id:'123',guildId:'456',channelId:'789',content:original,author:{bot:false},flags:{has:()=>false},embeds:[],channel:{send:async body=>sent.push(body)}};
   await handler(message);
   await handler(message);
-  assert.equal(reposts,0);
-  assert.deepEqual(sent,[{
-   content:'Reel file size too large for embedded preview.',
-   reply:{messageReference:'123',failIfNotExists:true},
-   allowedMentions:{parse:[],repliedUser:false},
-  }]);
+  assert.equal(reposts.length,1);
+  assert.deepEqual(sent,[]);
+  assert.equal(reposts[0].flags,32768);
+  assert.equal(reposts[0].components[0].content,original);
+  assert.deepEqual(reposts[0].components[1],expected);
+  assert.equal(reposts[0].files,undefined);
+  assert.deepEqual(reposts[0].allowedMentions,{parse:[],repliedUser:false});
  }
 });
