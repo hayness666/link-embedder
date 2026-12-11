@@ -116,6 +116,11 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
         return; // Preserve the source message and its native player; no deletion/repost.
       }
       if (!payload) return;
+      if (config.repostEnabled && config.modes.tiktok === 'fxtiktok') {
+        const videoCount = previewLinks.filter(link => link.platform === 'tiktok' && link.kind === 'video').length;
+        const attachedCount = (payload.files || []).filter(file => /^tiktok-video-\d+\.mp4$/.test(file.name)).length;
+        if (attachedCount < videoCount) return; // Do not replace a video with a text-only card.
+      }
       // Preserve surrounding prose; validated Amazon shares display their product URL.
       if (payload.flags === 32768 && payload.components[0]?.type === 10) payload.components[0].content = cleanYouTubeLinks(cleanThreadsLinks(amazonContext.display));
       if (config.repostEnabled) {
