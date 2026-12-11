@@ -28,12 +28,11 @@ jobs:
       - run: npm run lint:css
       - run: npm run format:check
       - uses: actions/configure-pages@v5
-      - name: Assemble website with stable playground URLs
+      - name: Assemble website
         run: |
           mkdir -p _site
           cp -R src/website/. _site/
           cp src/website/pages/*.html _site/
-          cp src/website/pages/playground/playground.* _site/
           cp src/website/pages/contact/* _site/
           cp src/website/styles.css _site/style.css
           rm _site/styles.css
