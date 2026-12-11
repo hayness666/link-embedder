@@ -10,6 +10,62 @@ import { resolveRedditVideo } from './short-links.js';
 import { instagramPayload } from './providers/instagram.js';
 import { shortCaption, shortQuote, sourceText, plain, cardHeading, cardSeparator, cardHeaderComponents } from './card-format.js';
 
+const tiktokVideoRoute = /^\/generate\/video\/(\d{1,30})\.mp4$/;
+const tiktokVideoHosts = new Set(['tnktok.com','offload.tnktok.com']);
+const tiktokCdnHosts = new Set(['v16m-default.tiktokcdn-us.com']);
+function tiktokHTTPSURL(raw) {
+  if (typeof raw !== 'string' || raw.length > 2048 || !raw.startsWith('https://')) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && !url.hash ? url : null;
+  } catch { return null; }
+}
+function tiktokVideoURL(raw, expectedId) {
+  const url = tiktokHTTPSURL(raw);
+  if (!url || !tiktokVideoHosts.has(url.hostname) || url.search) return null;
+  const id = tiktokVideoRoute.exec(url.pathname)?.[1];
+  return id && (!expectedId || id === expectedId) ? url : null;
+}
+async function tiktokVideoAttachment(raw, expectedId, fetcher, budget) {
+  let url = tiktokVideoURL(raw, expectedId);
+  if (!url || budget.remaining <= 0) return null;
+  let response, reader;
+  const options = {redirect:'manual',signal:AbortSignal.timeout(8000),headers:{Accept:'video/mp4'}};
+  try {
+    response = await fetcher(url.href, options);
+    if (response.redirected || (response.url && response.url !== url.href)) return null;
+    if ([301,302,303,307,308].includes(response.status)) {
+      const target = tiktokHTTPSURL(response.headers.get('location'));
+      if (!target || !tiktokCdnHosts.has(target.hostname) || !/^\/[a-f0-9]+\/[a-f0-9]+\/video\/tos\/[A-Za-z0-9_/-]+\/$/.test(target.pathname)) return null;
+      await response.body?.cancel().catch(()=>{});
+      url = target;
+      response = await fetcher(url.href, {...options,redirect:'error'});
+    }
+    if (response.status !== 200 || response.redirected || (response.url && response.url !== url.href)
+      || !/^video\/mp4(?:;|$)/i.test(response.headers.get('content-type') || '')
+      || Number(response.headers.get('content-length')) > budget.remaining || !response.body) return null;
+    reader = response.body.getReader();
+    const chunks = [];
+    let size = 0;
+    while (true) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      if (value.byteLength > budget.remaining) { budget.remaining = 0; return null; }
+      budget.remaining -= value.byteLength;
+      size += value.byteLength;
+      chunks.push(value);
+    }
+    const data = Buffer.concat(chunks,size);
+    if (data.length < 16 || data.toString('ascii',4,8) !== 'ftyp'
+      || data.readUInt32BE(0) < 16 || data.readUInt32BE(0) > data.length) return null;
+    return data;
+  } catch { return null; }
+  finally {
+    if (reader) await reader.cancel().catch(()=>{});
+    else await response?.body?.cancel().catch(()=>{});
+  }
+}
+
 const mediaHosts = {
   youtube: ['i.ytimg.com', 'img.youtube.com', 'yt3.googleusercontent.com', 'yt3.ggpht.com'],
   pinterest: ['i.pinimg.com'],
@@ -36,7 +92,7 @@ export function validMedia(raw, platform) {
   try {
     const u = new URL(raw);
     return typeof raw === 'string' && raw.length <= 2048 && u.protocol === 'https:' && !u.username && !u.password && !u.port && !u.hash
-      && ((platform === 'facebook' && facebookReelVideo(raw)) || (platform === 'upscrolled' && upscrolledImage(raw)) || (platform === 'bluesky' && blueskyCacheVideo(raw, u)) || (mediaHosts[platform] || []).includes(u.hostname) || (platform === 'threads' && /^(?:scontent|video)-[a-z0-9-]+\.cdninstagram\.com$/.test(u.hostname)) || (['facebook','threads'].includes(platform) && /^scontent-[a-z0-9-]+\.xx\.fbcdn\.net$/.test(u.hostname)));
+      && ((platform === 'facebook' && facebookReelVideo(raw)) || (platform === 'upscrolled' && upscrolledImage(raw)) || (platform === 'bluesky' && blueskyCacheVideo(raw, u)) || (mediaHosts[platform] || []).includes(u.hostname) || (platform === 'tiktok' && !!tiktokVideoURL(raw)) || (platform === 'threads' && /^(?:scontent|video)-[a-z0-9-]+\.cdninstagram\.com$/.test(u.hostname)) || (['facebook','threads'].includes(platform) && /^scontent-[a-z0-9-]+\.xx\.fbcdn\.net$/.test(u.hostname)));
   } catch { return false; }
 }
 const decode = value => value.replace(/&(?:amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);/gi, entity => {
@@ -133,7 +189,7 @@ export function metadataFromHtml(html, platform, expectedUrl) {
 
   }
   if (cardTitle === 'vxReddit') cardTitle = '';
-  return { name, username, community, title:cardTitle, caption, media, videoPage, destinationUrl };
+  return { name, username, community, title:cardTitle, caption, media, videoPage, destinationUrl, ...(platform === 'tiktok' && validVideos.length ? {tiktokVideo:validVideos[0]} : {}) };
 }
 // The approved helper's ActivityPub representation provides post identity and
 // attachment types. Never accept login shells, protected or spoiler-marked posts.
@@ -497,6 +553,23 @@ export async function simplePayload(content, modes, existingEmbeds = [], fetcher
     if (link.platform !== 'amazon' && modes[link.platform] === 'native' && existingEmbeds.some(e => parseSocialUrl(e.url || '')?.url === link.url)) {
       if (!metadata) metadata = {};
       metadata = {...metadata,media:[],nativeAvailable:true};
+    }
+    if (link.platform === 'tiktok' && link.kind === 'video' && modes.tiktok === 'fxtiktok') {
+      const source = metadata?.tiktokVideo;
+      if (source && attachmentSlots > 0) {
+        attachmentSlots--;
+        const data = await tiktokVideoAttachment(source, new URL(link.url).pathname.split('/').at(-1), fetcher, mediaBudget);
+        if (data) {
+          const name = `tiktok-video-${linkIndex}.mp4`;
+          files.push({attachment:data,name,contentType:'video/mp4'});
+          const card = simpleCard(link,{...metadata,media:[source]});
+          for (const component of card.components) {
+            if (component.type === 12) component.items[0].media.url = `attachment://${name}`;
+          }
+          return card;
+        }
+      }
+      return simpleCard(link,{...metadata,media:[]});
     }
     if (['snapchat','facebook'].includes(link.platform) && metadata?.media?.length && (link.platform !== 'facebook' || link.kind === 'reel')) {
       if (attachmentSlots <= 0) return simpleCard(link,{...metadata,media:[]});
