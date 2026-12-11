@@ -4,12 +4,12 @@ import {readFile} from 'node:fs/promises';
 const root=new URL('../../src/website/',import.meta.url);
 const expected=[['index.html','Overview'],['help.html','Help'],['contact.html','Contact'],['privacy.html','Privacy'],['terms.html','Terms']];
 test('every page keeps identical navigation order and only marks its own active item',async()=>{
- for(const path of ['index.html','pages/help.html','pages/terms.html','pages/privacy.html','pages/contact/contact.html','pages/playground/playground.html']){
+ for(const path of ['index.html','pages/help.html','pages/terms.html','pages/privacy.html','pages/contact/contact.html']){
   const html=await readFile(new URL(path,root),'utf8');
   const nav=html.match(/<nav id="main-navigation" aria-label="Main navigation">([\s\S]*?)<\/nav>/)?.[1];assert.ok(nav,path);
   const links=[...nav.matchAll(/<a href="([^"]+)"([^>]*)>([^<]+)<\/a>/g)];
   assert.deepEqual(links.map(x=>[x[1],x[3]]),expected,path);
-  assert.deepEqual(links.filter(x=>x[2].includes('aria-current="page"')).map(x=>x[1]),(path.endsWith('/playground.html')?[]:[path.split('/').pop()]),path);
+  assert.deepEqual(links.filter(x=>x[2].includes('aria-current="page"')).map(x=>x[1]),[path.split('/').pop()],path);
   assert.ok(html.includes('navigation.css?v=nav-3'),path);
   assert.ok(html.includes('navigation.js?v=nav-3'),path);
   assert.match(html, /<button class="nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="main-navigation" hidden>/);

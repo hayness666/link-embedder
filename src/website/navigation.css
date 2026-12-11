@@ -1,4 +1,4 @@
-/* One shared header for every public page, including the playground. */
+/* One shared header for every public page. */
 .site-header {
   box-sizing: border-box;
   display: flex;

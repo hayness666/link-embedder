@@ -143,7 +143,7 @@ The original site is the source unless a third-party helper is named.
 Content availability varies; these limits do not indicate a different card layout. UpScrolled uses public structured post data with allowlisted images and video posters; in-card video playback is unavailable. Missing metadata can produce a linked unavailable notice.
 
 - **Instagram Reels/posts:** Basic link card. `oginstagram` → oginstagram.com; preserves carousel selection
-- **TikTok video/photo:** Basic link card. `fxtiktok` → tnktok.com; canonical content links, including username-free share targets; unresolved tiktok.com/t/ shares receive an unavailable card; other unresolved or homepage-only links stay untouched; generic marketing/login metadata is rejected and private slideshow media is not fetched
+- **TikTok video/photo:** Custom cards via the approved `fxtiktok` helper (tnktok.com). When the helper supplies a supported public video within the 8 MiB attachment budget, the bot attaches it for playback in Discord. If it cannot attach the video in replacement mode, the source message is left intact. Public photo posts use the slideshow preview when available; private media is not fetched. Unresolved `tiktok.com/t/` shares show an unavailable card.
 - **Twitter posts:** Basic link card. `fxembed` → fxtwitter.com
 - **Bluesky posts:** Basic link card. `fxembed` → fxbsky.app
 - **Reddit posts:** Basic link card. `vxreddit` → vxreddit.com; upstream can be fragile
