@@ -44,3 +44,16 @@ test('contact status has an accessible live region and labels distinguish requir
   assert.match(html, /<form[^>]*action="https:\/\/docs\.google\.com\/forms\/d\/e\/[^"]+\/formResponse"/);
   assert.match(html, /<iframe[^>]*referrerpolicy="no-referrer"/);
 });
+
+test('website canonical URLs match public routes while remaining noindex', async () => {
+  for (const path of pages) {
+    const html = await readFile(new URL(path, root), 'utf8');
+    const route = path === 'index.html' ? '' : path.split('/').at(-1);
+    const expected = 'https://hayness666.github.io/link-embedder/' + route;
+    const canonical = [...html.matchAll(/<link rel="canonical" href="([^"]+)">/g)];
+    assert.equal(canonical.length, 1, path);
+    assert.equal(canonical[0][1], expected, path);
+    assert.equal(html.match(/<meta property="og:url" content="([^"]+)">/)?.[1], expected, path);
+    assert.match(html, /<meta name="robots" content="noindex">/);
+  }
+});
