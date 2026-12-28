@@ -24,7 +24,9 @@ test('duplicate community handle appears once in the real controlled card, witho
     const payload = await simplePayload(url, {reddit:'vxreddit'}, [{url,title,description,author:{name:'r/Space_Telescope'}}], off);
     const card = withCardControls([payload.components[1]])[0];
     assert.equal(card.components[0].components[0].content, '**[r/Space_Telescope](<'+url+'>)**');
-    assert.ok(card.components.some(c=>c.content===description));
+    assert.deepEqual(card.components[1], {type:10,content:description});
+    assert.equal(card.components.filter(c=>c.type===14).length,1);
+    assert.equal(card.components.at(-2).divider,true);
     assert.match(card.components.at(-1).content,/Reddit.*Link Embedder/);
   }
 });
@@ -32,6 +34,15 @@ test('duplicate community handle appears once in the real controlled card, witho
 test('a real distinct community name retains the handle as separate attribution', async () => {
   const payload = await simplePayload(url, {reddit:'card'}, [{url,title:'Space Telescope Photography',description}], off);
   assert.equal(payload.components[1].components[0].content, '**[Space Telescope Photography](<'+url+'>)**\n**r/Space\\_Telescope**');
+  assert.deepEqual(payload.components[1].components[1], {type:10,content:description});
+});
+
+test('subreddit description uses the same component spacing as a TikTok caption', () => {
+  const reddit = withCardControls([simpleCard(parseSocialUrl(url), {title:'r/Space_Telescope',caption:description})])[0];
+  const tiktok = withCardControls([simpleCard(parseSocialUrl('https://www.tiktok.com/@example/video/1234567890123456789'), {name:'Example',username:'example',caption:description})])[0];
+  assert.deepEqual(reddit.components.map(c=>c.type),tiktok.components.map(c=>c.type));
+  assert.deepEqual(reddit.components[1],tiktok.components[1]);
+  assert.deepEqual(reddit.components.at(-2),tiktok.components.at(-2));
 });
 
 test('missing or mismatched metadata shows only the known linked community handle', async () => {

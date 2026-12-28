@@ -103,9 +103,9 @@ export function cardSeparator(divider = false) {
 }
 
 // One TextDisplay keeps title and author on consecutive lines inside the control Section.
-export function cardHeaderComponents(heading, author = '') {
+export function cardHeaderComponents(heading, author = '', {spaceWithoutAuthor = true} = {}) {
  const content=[heading,author].filter(Boolean).join('\n');
- return [...(content?[{type:10,content}]:[]),...(!author?[cardSeparator()]:[])];
+ return [...(content?[{type:10,content}]:[]),...(!author && spaceWithoutAuthor?[cardSeparator()]:[])];
 }
 
 // Callers validate media and supply escaped author/heading text.
