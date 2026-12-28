@@ -90,7 +90,9 @@ export function cardHeading(link, title = '') {
   const snapchatLabel = canonical.platform === 'snapchat' ? (canonical.kind === 'spotlight' ? 'Snapchat Spotlight' : 'Snapchat Story') : '';
   const youtubeLabel = canonical.platform === 'youtube' ? ({video:'YouTube Video',short:'YouTube Short',live:'YouTube Live',playlist:'YouTube Playlist',post:'YouTube Community Post'}[canonical.kind]) : '';
   const label = title || youtubeLabel || snapchatLabel || (instagramKind ? `Instagram ${instagramKind}` : '') || (facebookKind ? `Facebook ${facebookKind}` : '') || (canonical.platform === 'twitter' ? (({space:'Twitter Space',list:'Twitter List',community:'Twitter Community'}[canonical.kind] || 'Twitter Post')) : canonical.platform === 'bluesky' ? 'Bluesky Post' : `${brand} ${kind}`);
-  const safe = plain(shortTitle(label)).replace(/[\[\]]/g,c=>'\\'+c);
+  const communityHandle = canonical.platform === 'reddit' && canonical.kind === 'subreddit'
+    ? /^\/r\/([A-Za-z0-9_]{1,30})(?:\/|$)/.exec(new URL(canonical.url).pathname)?.[1] : '';
+  const safe = communityHandle && label === `r/${communityHandle}` ? label : plain(shortTitle(label)).replace(/[\[\]]/g,c=>'\\'+c);
   return `**[${safe}](<${canonical.url.replace(/[()]/g,c=>encodeURIComponent(c).replace('(', '%28').replace(')', '%29'))}>)**`;
 }
 

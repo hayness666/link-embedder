@@ -18,6 +18,11 @@ export function parseAdditional(u) {
   if (['twitter.com', 'x.com'].includes(host) && /^\/i\/spaces\/[A-Za-z0-9]{13}$/.test(path)) return result('twitter', 'space', `https://twitter.com${path}`);
   if (['twitter.com', 'x.com'].includes(host) && /^\/[A-Za-z0-9_]{1,15}\/status\/\d{1,30}$/.test(path)) return result('twitter', 'post', `https://twitter.com${path}`);
   if (host === 'bsky.app' && /^\/profile\/[A-Za-z0-9.:-]{1,200}\/post\/[A-Za-z0-9]{1,50}$/.test(path)) return result('bluesky', 'post', `https://bsky.app${path}`);
+  if (['reddit.com', 'old.reddit.com'].includes(host) && /^\/r\/[A-Za-z0-9_]{1,30}(?:\/top)?$/.test(path)) {
+    const period = u.searchParams.get('t');
+    const query = path.endsWith('/top') && /^(?:hour|day|week|month|year|all)$/.test(period || '') ? `?t=${period}` : '';
+    return result('reddit', 'subreddit', `https://www.reddit.com${path}/${query}`);
+  }
   if (['reddit.com', 'old.reddit.com'].includes(host) && /^\/comments\/[A-Za-z0-9]{1,15}$/.test(path)) return result('reddit', 'post', `https://www.reddit.com${path}`);
   if (['reddit.com', 'old.reddit.com'].includes(host) && /^\/r\/[A-Za-z0-9_]{1,30}\/comments\/[A-Za-z0-9]{1,15}(?:\/[A-Za-z0-9_-]{1,250})?$/.test(path)) return result('reddit', 'post', `https://www.reddit.com${path}`);
   if (host === 'share.upscrolled.com' && /^\/en\/post\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(path)) return result('upscrolled', 'public post', `https://share.upscrolled.com${path}`);
