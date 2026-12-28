@@ -343,7 +343,7 @@ export function simpleCard(link, metadata = null) {
   const quoteText = textFirst && (quotedUrl?.platform === link.platform || (link.platform === 'threads' && quote?.threadsQuote === true))
     ? `> **${plain(quote.name || 'Quoted post')}**${quote.username ? ` @\u200b${plain(quote.username.replace(/^@/,''))}` : ''}\n> ${shortQuote(quote.text || '').replace(/\n/g,'\n> ')}` : '';
   return { type: 17, accent_color: brand.color, components: [
-    ...cardHeaderComponents(cardHeading(link,title)||(titleLine?`**${titleLine}**`:''),authorLine),
+    ...cardHeaderComponents(cardHeading(link,title)||(titleLine?`**${titleLine}**`:''),authorLine,{spaceWithoutAuthor:!communityPage}),
     ...(spaceUrl ? [text(`[Open Space ↗](<${spaceUrl}>)`)] : []),
     ...(textFirst && caption && caption !== shortCaption(metadata?.title || '') ? [text(caption)] : []),
     ...(oversizedReel ? [text('Reel too long for embedded preview.')] :
