@@ -2,7 +2,7 @@ import {refreshReopenedThreadMessage} from './thread-routing.js';
 import {createFacebedFacebookPreview,eligibleFacebedFacebookLink} from './providers/facebook-facebed-preview.js';
 import facebedPublicSharing from './facebook-facebed-allowlist.json' with {type:'json'};
 import { cleanThreadsLinks, cleanYouTubeLinks } from './urls.js';
-import { buildPayload, extractLinks, hasNativeYouTubeVideo } from './previews.js';
+import { buildPayload, extractLinks, hasNativeYouTubeVideo, parseSocialUrl } from './previews.js';
 import {shortLinks,shortFamily,expandShortLinks,expandRedditNativeShares,amazonShareContext} from './short-links.js';
 import { waitForFacebookPreview, cleanFacebookPhotoSets } from './providers/facebook.js';
 import { simplePayload, simpleCard, mergeAmazonEmbeds, incompleteAmazonEmbeds, incompletePinterestEmbeds } from './simple-cards.js';
@@ -90,10 +90,12 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
       let availableEmbeds = message.embeds ?? [];
       if (amazon) availableEmbeds = mergeAmazonEmbeds([], amazonShareContext(message.content ?? '', availableEmbeds, resolvedShares).embeds);
       const pinterest = previewLinks.some(link => link.platform === 'pinterest');
+      const communities = previewLinks.filter(link => link.platform === 'reddit' && link.kind === 'subreddit');
       const needsRefresh = () => (amazon && incompleteAmazonEmbeds(previewLinks, availableEmbeds))
         || (pinterest && incompletePinterestEmbeds(previewLinks, availableEmbeds))
+        || communities.some(link => !availableEmbeds.some(embed => parseSocialUrl(embed.url || '')?.url === link.url && (embed.title || embed.description)))
         || (!amazon && !pinterest && !availableEmbeds.length);
-      if ((keepNative || amazon || pinterest) && needsRefresh() && message.channel?.messages?.fetch) {
+      if ((keepNative || amazon || pinterest || communities.length) && needsRefresh() && message.channel?.messages?.fetch) {
         for (const delay of [1000,2000]) {
           await new Promise(resolve => setTimeout(resolve,delay));
           try {

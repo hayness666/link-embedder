@@ -321,10 +321,16 @@ export function simpleCard(link, metadata = null) {
   const user = typeof metadata?.username === 'string' ? plain(metadata.username.replace(/^@/, '')).slice(0, 120) : '';
   const media = (metadata?.media || []).filter(url => validMedia(url, link.platform)).slice(0, 10);
   let title = typeof metadata?.title === 'string' ? metadata.title.trim() : '';
-  const community = link.platform === 'reddit' ? /^\/r\/([A-Za-z0-9_]{1,30})\//.exec(new URL(link.url).pathname)?.[1] || (/^[A-Za-z0-9_]{1,30}$/.test(metadata?.community || '') ? metadata.community : '') : '';
+  const community = link.platform === 'reddit' ? /^\/r\/([A-Za-z0-9_]{1,30})(?:\/|$)/.exec(new URL(link.url).pathname)?.[1] || (/^[A-Za-z0-9_]{1,30}$/.test(metadata?.community || '') ? metadata.community : '') : '';
   if (community) title = title.replace(new RegExp(`^r/${community}:\\s*`, 'i'), '');
+  const communityPage = link.platform === 'reddit' && link.kind === 'subreddit' && community;
+  if (communityPage) {
+    const handle = `r/${community}`;
+    const normalized = title.replace(/\\_/g, '_').replace(/\s*[-–|]\s*Reddit$/i, '').trim().toLowerCase();
+    if (!normalized || normalized === handle.toLowerCase() || normalized === community.toLowerCase() || /^(?:reddit|reddit - dive into anything|vxreddit)$/i.test(normalized)) title = handle;
+  }
   const profile=link.platform==='pinterest'?pinterestAuthor(metadata?.profileUrl):null;
-  const authorLine = profile ? `${name ? `**${name}** ` : ''}[@${profile.username}](<${profile.profileUrl}>)` : community ? `**r/${plain(community)}**${user ? ` u/${user}` : ''}`
+  const authorLine = communityPage ? (title === `r/${community}` ? '' : `**r/${plain(community)}**`) : profile ? `${name ? `**${name}** ` : ''}[@${profile.username}](<${profile.profileUrl}>)` : community ? `**r/${plain(community)}**${user ? ` u/${user}` : ''}`
     : `${name ? `**${name}**` : ''}${user ? `${name ? ' ' : ''}@\u200b${user}` : ''}`;
   const titleLine = title ? plain([...title].slice(0,256).join('')) : '';
   const caption = typeof metadata?.caption === 'string' ? (textFirst ? sourceText(metadata.caption) : shortCaption(metadata.caption)) : '';
@@ -344,7 +350,7 @@ export function simpleCard(link, metadata = null) {
       media.length ? [{type:12,items:media.map(url => ({media:{url}}))}] : []),
     ...(!textFirst && caption && caption !== shortCaption(metadata?.title || '') ? [text(caption)] : []),
     ...(destination ? [text(displayUrl(destination.replace(/[()]/g,c=>c==='('?'%28':'%29')))] : []),
-    ...(!spaceUrl && !oversizedReel && !media.length && !caption && !destination && !metadata?.nativeAvailable ? [text(link.platform === 'reddit' && /^https:\/\/v\.redd\.it\/[a-z0-9]+\/?$/i.test(metadata?.videoPage || '') ? `[View video on Reddit ↗](<${metadata.videoPage}>)` : link.platform === 'facebook' ? `${({reel:'Reel',photo:'Photo',post:'Story',story:'Story',video:'Video',group:'Group',listing:'Listing',event:'Event',album:'Album',profile:'Profile','profile or page':'Profile or page',collection:'Video collection',link:'Link'}[link.kind] || 'Media')} preview unavailable.` : 'Media preview unavailable.')] : []),
+    ...(!communityPage && !spaceUrl && !oversizedReel && !media.length && !caption && !destination && !metadata?.nativeAvailable ? [text(link.platform === 'reddit' && /^https:\/\/v\.redd\.it\/[a-z0-9]+\/?$/i.test(metadata?.videoPage || '') ? `[View video on Reddit ↗](<${metadata.videoPage}>)` : link.platform === 'facebook' ? `${({reel:'Reel',photo:'Photo',post:'Story',story:'Story',video:'Video',group:'Group',listing:'Listing',event:'Event',album:'Album',profile:'Profile','profile or page':'Profile or page',collection:'Video collection',link:'Link'}[link.kind] || 'Media')} preview unavailable.` : 'Media preview unavailable.')] : []),
     ...(link.platform === 'twitter' ? [...new Set((metadata?.spaces || []).map(twitterSpaceUrl).filter(Boolean))].slice(0,3).map(url=>text(`**[Twitter Space](<${url}>)**`)) : []),
     ...(quoteText ? [text(quoteText)] : []),
     cardSeparator(true),
@@ -441,6 +447,16 @@ export async function simplePayload(content, modes, existingEmbeds = [], fetcher
     // unresolved TikTok share as a usable link with an honest fallback card.
     if (link.platform === 'youtube') return simpleCard(link,await youtubeMetadata(link,existingEmbeds,fetcher));
     if (link.platform === 'upscrolled') return simpleCard(link,await fetchUpscrolled(link.url,fetcher));
+    if (link.platform === 'reddit' && link.kind === 'subreddit') {
+      // Community pages are not posts: use matched public metadata, never a post author or gallery.
+      const embed = existingEmbeds.find(e => parseSocialUrl(e.url || '')?.url === link.url);
+      if (embed && (embed.title || embed.description)) return simpleCard(link,{title:embed.title || '',caption:embed.description || ''});
+      const body = await readBounded(link.url,fetcher);
+      const tags = body ? readMeta(body) : null;
+      const actual = parseSocialUrl(tags?.get('og:url')?.[0] || '');
+      const sameCommunity = actual?.kind === 'subreddit' && new URL(actual.url).pathname.split('/')[2].toLowerCase() === new URL(link.url).pathname.split('/')[2].toLowerCase();
+      return simpleCard(link,sameCommunity ? {title:tags.get('og:title')?.[0] || '',caption:tags.get('og:description')?.[0] || ''} : null);
+    }
     if (link.platform === 'tiktok' && link.kind === 'share') return simpleCard(link);
     if (link.platform === 'snapchat' && ['saved story','story snap'].includes(link.kind)) {
       const body = await readBounded(link.url, fetcher);
