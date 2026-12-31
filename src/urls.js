@@ -9,7 +9,7 @@ export const amazonMarkets = new Set([
 const socialHosts = new Set([
   'pinterest.com', 'www.pinterest.com', 'story.snapchat.com', 'snapchat.com', 'www.snapchat.com',
   'threads.com', 'www.threads.com', 'threads.net', 'www.threads.net',
-  'instagram.com', 'www.instagram.com', 'tiktok.com', 'www.tiktok.com',
+  'instagram.com', 'www.instagram.com', 'tiktok.com', 'www.tiktok.com', 'm.tiktok.com',
   'facebook.com', 'www.facebook.com', 'm.facebook.com', 'fb.watch', 'fb.me',
   'twitter.com', 'www.twitter.com', 'x.com', 'www.x.com', 'bsky.app',
   'reddit.com', 'www.reddit.com', 'old.reddit.com',

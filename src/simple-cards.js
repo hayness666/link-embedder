@@ -7,7 +7,7 @@ import { extractLinks, parseSocialUrl, hasNativeYouTubeVideo } from './previews.
 import { helperUrl } from './adapters.js';
 import { helperModes } from './config.js';
 import { resolveRedditVideo } from './short-links.js';
-import { instagramPayload } from './providers/instagram.js';
+import { instagramPayload, instagramNativeImage, instagramNativeMetadata } from './providers/instagram.js';
 import { shortCaption, shortQuote, sourceText, plain, cardHeading, cardSeparator, cardHeaderComponents } from './card-format.js';
 
 const tiktokVideoRoute = /^\/generate\/video\/(\d{1,30})\.mp4$/;
@@ -92,7 +92,7 @@ export function validMedia(raw, platform) {
   try {
     const u = new URL(raw);
     return typeof raw === 'string' && raw.length <= 2048 && u.protocol === 'https:' && !u.username && !u.password && !u.port && !u.hash
-      && ((platform === 'facebook' && facebookReelVideo(raw)) || (platform === 'upscrolled' && upscrolledImage(raw)) || (platform === 'bluesky' && blueskyCacheVideo(raw, u)) || (mediaHosts[platform] || []).includes(u.hostname) || (platform === 'tiktok' && !!tiktokVideoURL(raw)) || (platform === 'threads' && /^(?:scontent|video)-[a-z0-9-]+\.cdninstagram\.com$/.test(u.hostname)) || (['facebook','threads'].includes(platform) && /^scontent-[a-z0-9-]+\.xx\.fbcdn\.net$/.test(u.hostname)));
+      && ((platform === 'instagram' && instagramNativeImage(raw)) || (platform === 'facebook' && facebookReelVideo(raw)) || (platform === 'upscrolled' && upscrolledImage(raw)) || (platform === 'bluesky' && blueskyCacheVideo(raw, u)) || (mediaHosts[platform] || []).includes(u.hostname) || (platform === 'tiktok' && !!tiktokVideoURL(raw)) || (platform === 'threads' && /^(?:scontent|video)-[a-z0-9-]+\.cdninstagram\.com$/.test(u.hostname)) || (['facebook','threads'].includes(platform) && /^scontent-[a-z0-9-]+\.xx\.fbcdn\.net$/.test(u.hostname)));
   } catch { return false; }
 }
 const decode = value => value.replace(/&(?:amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);/gi, entity => {
@@ -350,7 +350,7 @@ export function simpleCard(link, metadata = null) {
       media.length ? [{type:12,items:media.map(url => ({media:{url}}))}] : []),
     ...(!textFirst && caption && caption !== shortCaption(metadata?.title || '') ? [text(caption)] : []),
     ...(destination ? [text(displayUrl(destination.replace(/[()]/g,c=>c==='('?'%28':'%29')))] : []),
-    ...(!communityPage && !spaceUrl && !oversizedReel && !media.length && !caption && !destination && !metadata?.nativeAvailable ? [text(link.platform === 'reddit' && /^https:\/\/v\.redd\.it\/[a-z0-9]+\/?$/i.test(metadata?.videoPage || '') ? `[View video on Reddit ↗](<${metadata.videoPage}>)` : link.platform === 'facebook' ? `${({reel:'Reel',photo:'Photo',post:'Story',story:'Story',video:'Video',group:'Group',listing:'Listing',event:'Event',album:'Album',profile:'Profile','profile or page':'Profile or page',collection:'Video collection',link:'Link'}[link.kind] || 'Media')} preview unavailable.` : 'Media preview unavailable.')] : []),
+    ...(!communityPage && !spaceUrl && !oversizedReel && !media.length && (!caption || metadata?.mediaUnavailable) && !destination && !metadata?.nativeAvailable ? [text(link.platform === 'reddit' && /^https:\/\/v\.redd\.it\/[a-z0-9]+\/?$/i.test(metadata?.videoPage || '') ? `[View video on Reddit ↗](<${metadata.videoPage}>)` : link.platform === 'facebook' ? `${({reel:'Reel',photo:'Photo',post:'Story',story:'Story',video:'Video',group:'Group',listing:'Listing',event:'Event',album:'Album',profile:'Profile','profile or page':'Profile or page',collection:'Video collection',link:'Link'}[link.kind] || 'Media')} preview unavailable.` : 'Media preview unavailable.')] : []),
     ...(link.platform === 'twitter' ? [...new Set((metadata?.spaces || []).map(twitterSpaceUrl).filter(Boolean))].slice(0,3).map(url=>text(`**[Twitter Space](<${url}>)**`)) : []),
     ...(quoteText ? [text(quoteText)] : []),
     cardSeparator(true),
@@ -433,7 +433,7 @@ async function youtubeMetadata(link, existingEmbeds, fetcher) {
   return metadata;
 }
 
-export async function simplePayload(content, modes, existingEmbeds = [], fetcher = fetch) {
+export async function simplePayload(content, modes, existingEmbeds = [], fetcher = fetch, log = () => {}) {
   if (hasNativeYouTubeVideo(content)) return null;
   const links = extractLinks(content).filter(link => modes[link.platform] && modes[link.platform] !== 'off');
   // Native video players cannot be copied into a custom card.
@@ -505,6 +505,10 @@ export async function simplePayload(content, modes, existingEmbeds = [], fetcher
     if (link.platform === 'instagram' && modes.instagram === 'oginstagram') {
       const payload = await instagramPayload(link.url, modes, fetcher);
       if (payload) return payload.components[0];
+      log('instagram_helper_unavailable');
+      // A provider failure must not silently discard a usable native thumbnail.
+      // No new provider, login, or media fetch is needed.
+      return simpleCard(link, instagramNativeMetadata(link, existingEmbeds));
     }
     let metadata = null;
     if (modes[link.platform] === helperModes[link.platform] && link.platform !== 'instagram') {

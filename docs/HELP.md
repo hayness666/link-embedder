@@ -70,7 +70,7 @@ Bluesky uses the same card layout as Twitter: a linked post title, bold display 
 
 Bluesky media and playback depend on the provider and Discord client. An external-link post may show a thumbnail, but its separate outbound destination is not guaranteed.
 
-Instagram accepts canonical and username-prefixed post/reel links, legacy TV links, and carousel slide selection. Instagram profile links are left untouched. Individual Story links and highlights receive linked unavailable cards without helper requests or login access. Instagram audio pages and account Stories pages are ignored.
+Instagram accepts canonical and username-prefixed post/reel links, legacy TV links, and carousel slide selection. If OGInstagram is unavailable, an exact matching public Discord preview may supply an allowed Instagram/Meta CDN thumbnail and text; otherwise the card links to the original with an unavailable notice. Instagram profile links are left untouched. Individual Story links and highlights receive linked unavailable cards without helper requests or login access. Instagram audio pages and account Stories pages are ignored.
 
 Media normally appears above the caption. Captions show the first 300 Unicode characters, with an ellipsis appended only when longer. Twitter, Threads, and Bluesky use full main-post text above any available media; supplied quoted text is indented below the media and limited to the first 300 Unicode characters, with an ellipsis appended only when longer. No separate quote link is added. A linked Space section may appear inside a Twitter post; direct Spaces and Lists have linked resource cards. Twitter Community links are left untouched. Their titles, availability, and audio are not invented. Threads without usable metadata uses a linked unavailable-card layout. The total Discord text budget can still prevent creation of an oversized custom card.
 
@@ -143,7 +143,7 @@ The original site is the source unless a third-party helper is named.
 Content availability varies; these limits do not indicate a different card layout. UpScrolled uses public structured post data with allowlisted images and video posters; in-card video playback is unavailable. Missing metadata can produce a linked unavailable notice.
 
 - **Instagram Reels/posts:** Basic link card. `oginstagram` → oginstagram.com; preserves carousel selection
-- **TikTok video/photo:** Custom cards via the approved `fxtiktok` helper (tnktok.com). When the helper supplies a supported public video within the 8 MiB attachment budget, the bot attaches it for playback in Discord. If it cannot attach the video in replacement mode, the source message is left intact. Public photo posts use the slideshow preview when available; private media is not fetched. Unresolved `tiktok.com/t/` shares show an unavailable card.
+- **TikTok video/photo:** Custom cards via the approved `fxtiktok` helper (tnktok.com). When the helper supplies a supported public video within the 8 MiB attachment budget, the bot attaches it for playback in Discord. If it cannot attach the video in replacement mode, the source message is left intact. Public photo posts use the slideshow preview when available; private media is not fetched. TikTok mobile `m.tiktok.com/v/ID.html` destinations resolve to the same canonical video ID. Unresolved `tiktok.com/t/` shares show an unavailable card.
 - **Twitter posts:** Basic link card. `fxembed` → fxtwitter.com
 - **Bluesky posts:** Basic link card. `fxembed` → fxbsky.app
 - **Reddit posts:** Basic link card. `vxreddit` → vxreddit.com; upstream can be fragile

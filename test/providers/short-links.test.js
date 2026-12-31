@@ -55,3 +55,15 @@ test('conflicting native Reddit post IDs leave the share link untouched',()=>{
  assert.equal(expandRedditNativeShares(raw,[{url:raw,image},{url:raw,image:thumbnail}]),raw);
  assert.equal(expandRedditNativeShares(raw,[{url:raw,image,thumbnail:image}]),'https://www.reddit.com/comments/abc123');
 });
+
+test('TikTok short links resolve the mobile /v/ID.html route without visiting it', async () => {
+ const share='https://www.tiktok.com/t/ZExample/';
+ const mobile='https://m.tiktok.com/v/1234567890123456789.html?_t=ZP-example';
+ const canonical='https://www.tiktok.com/@/video/1234567890123456789';
+ let calls=0;
+ assert.equal(await resolveShortLink(share,async u=>{calls++;assert.equal(u,share);return redir(mobile);}),canonical);
+ assert.equal(calls,1);
+ const {parseSocialUrl}=await import('../../src/previews.js');
+ assert.deepEqual(parseSocialUrl(mobile),{platform:'tiktok',kind:'video',url:canonical});
+ for(const bad of ['https://m.tiktok.com.evil.test/v/123.html','https://m.tiktok.com/v/not-an-id.html','https://m.tiktok.com/v/123.html/other','https://evil@m.tiktok.com/v/123.html','https://m.tiktok.com:443/v/123.html','http://m.tiktok.com/v/123.html','https://m.tiktok.com/@a/video/123']) assert.equal(parseSocialUrl(bad),null,bad);
+});

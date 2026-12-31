@@ -4,7 +4,7 @@ import { cleanPublicUrl, isAmazonHost, parseAmazonProduct, parseYouTubeUrl } fro
 import { parseAdditional, helperUrl } from './adapters.js';
 const hosts = {
   'instagram.com': 'instagram', 'www.instagram.com': 'instagram',
-  'tiktok.com': 'tiktok', 'www.tiktok.com': 'tiktok',
+  'tiktok.com': 'tiktok', 'www.tiktok.com': 'tiktok', 'm.tiktok.com': 'tiktok',
   'facebook.com': 'facebook', 'www.facebook.com': 'facebook', 'm.facebook.com': 'facebook'
 };
 export function parseSocialUrl(raw) {
@@ -16,6 +16,11 @@ export function parseSocialUrl(raw) {
   const platform = hosts[u.hostname];
   if (!platform) return parseAdditional(u);
   let path = u.pathname.replace(/\/$/, '');
+  if (u.hostname === 'm.tiktok.com') {
+    const mobileVideo = /^\/v\/(\d{1,30})\.html$/.exec(path);
+    if (!mobileVideo) return null;
+    path = `/@/video/${mobileVideo[1]}`;
+  }
   if (platform === 'instagram') {
     path = path.replace(/^\/[A-Za-z0-9_.]{1,30}\/(p|reel|reels|tv)\//, '/$1/').replace(/^\/tv\//, '/p/').replace(/^\/reels\/(?!audio\/)/, '/reel/');
     const resourceKind = /^\/stories\/highlights\/\d{1,30}$/.test(path) ? 'highlight'

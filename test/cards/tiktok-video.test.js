@@ -41,3 +41,23 @@ for (const original of [url,'https://www.tiktok.com/t/ZExample/']) {
     });
   }
 }
+
+test('TikTok mobile redirect reaches the normal video-preview handler', async () => {
+  const {expandShortLinks}=await import('../../src/short-links.js');
+  const share='https://www.tiktok.com/t/ZExample/';
+  const mobile='https://m.tiktok.com/v/'+id+'.html?_t=example';
+  const canonical='https://www.tiktok.com/@/video/'+id;
+  let posted;
+  const requests=[];
+  const fetcher=async (u,options)=>{
+    requests.push(u);
+    if(u===share)return new Response(null,{status:301,headers:{location:mobile}});
+    if(u==='https://tnktok.com/@/video/'+id)return new Response('<meta property="og:title" content="Craft Demo (@craftdemo)"><meta property="og:description" content="Paper stars"><meta property="og:video:type" content="video/mp4"><meta property="og:video" content="'+helper+'">',{headers:{'content-type':'text/html'}});
+    if(u===helper)return new Response(valid,{headers:{'content-type':'video/mp4','content-length':'24'}});
+    assert.fail('Unexpected request '+u);
+  };
+  const handler=createHandler(config,{canSend:()=>true,expandLinks:(text,modes)=>expandShortLinks(text,modes,fetcher),makeCardPayload:(text,modes,embeds)=>{assert.equal(text,canonical);return simplePayload(text,modes,embeds,fetcher);},repost:async(m,p,display)=>{posted=p;assert.equal(display,share);}});
+  await handler({id:'1',guildId:'2',channelId:'3',content:share,author:{bot:false},embeds:[],channel:{}});
+  assert.equal(posted.files[0].name,'tiktok-video-0.mp4');
+  assert.deepEqual(requests,[share,'https://tnktok.com/@/video/'+id,helper]);
+});
