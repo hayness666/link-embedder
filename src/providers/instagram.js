@@ -35,7 +35,7 @@ export function parseInstagramCard(html, link) {
 
 // One bounded request to the explicitly approved helper; no cookies or redirect following.
 // This only builds the initial message. No delayed checks or edits remove working previews.
-export async function instagramPayload(content, modes, fetcher = fetch) {
+export async function instagramPayload(content, modes, fetcher = fetch, outcome = {}) {
   const links = extractLinks(content);
   if (modes.instagram !== 'oginstagram' || links.length !== 1 || links[0].platform !== 'instagram') return null;
   const link = links[0];
@@ -46,6 +46,8 @@ export async function instagramPayload(content, modes, fetcher = fetch) {
   try {
     response = await fetcher(url.href, { redirect: 'error', signal: AbortSignal.timeout(8000),
       headers: { 'User-Agent': 'Discordbot (Link Embedder public preview)', Accept: 'text/html' } });
+    if (response.redirected || (response.url && response.url !== url.href)) return null;
+    outcome.status = response.status;
     if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) return null;
     const reader = response.body.getReader();
     const chunks = [];
