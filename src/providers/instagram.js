@@ -1,5 +1,5 @@
 import { extractLinks, parseSocialUrl } from '../previews.js';
-import { helperUrl } from '../adapters.js';
+import { helperUrl, transportUnavailable } from '../adapters.js';
 import { footer } from '../platform-brands.js';
 import { plain, cardHeading, imageCardComponents } from '../card-format.js';
 const LIMIT = 262144;
@@ -64,7 +64,7 @@ export async function instagramPayload(content, modes, fetcher = fetch, outcome 
     const card = parseInstagramCard(Buffer.concat(chunks).toString('utf8'), link);
     if (!card) return null;
     return { flags: 32768, components: [card], allowedMentions: { parse: [], repliedUser: false } };
-  } catch { return null; }
+  } catch (error) { if (!response) outcome.transportUnavailable = transportUnavailable(error); return null; }
   finally { if (response?.body && !response.body.locked) await response.body.cancel().catch(() => {}); }
 }
 

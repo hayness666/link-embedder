@@ -7,7 +7,7 @@ import {shortLinks,shortFamily,expandShortLinks,expandRedditNativeShares,amazonS
 import { incompleteInstagramEmbeds } from './providers/instagram.js';
 import { waitForFacebookPreview, cleanFacebookPhotoSets, facebookNativePayload } from './providers/facebook.js';
 import { simplePayload, simpleCard, mergeAmazonEmbeds, incompleteAmazonEmbeds, incompletePinterestEmbeds } from './simple-cards.js';
-export function createHandler(config, { canSend, repost, log = () => {}, now = Date.now, makeCardPayload = (content, modes, embeds) => simplePayload(content, modes, embeds, fetch, log), expandLinks = expandShortLinks, nativeFacebook = waitForFacebookPreview, facebookPublicSources = facebedPublicSharing.allowedSources ?? [], facebookPublicKinds = facebedPublicSharing.allowedKinds ?? [], facebookPublicFetcher = fetch } = {}) {
+export function createHandler(config, { canSend, repost, log = () => {}, now = Date.now, makeCardPayload = (content, modes, embeds) => simplePayload(content, modes, embeds, fetch, log, config.backupProvidersApproved), expandLinks = expandShortLinks, nativeFacebook = waitForFacebookPreview, facebookPublicSources = facebedPublicSharing.allowedSources ?? [], facebookPublicKinds = facebedPublicSharing.allowedKinds ?? [], facebookPublicFetcher = fetch } = {}) {
   const guilds = new Map();
   if(!Array.isArray(facebookPublicSources)||facebookPublicSources.some(x=>typeof x!=='string'))throw new Error('Invalid Facebook public source allowlist.');
   if(!Array.isArray(facebookPublicKinds)||facebookPublicKinds.some(x=>!['photo','video','post'].includes(x)))throw new Error('Invalid Facebook public format allowlist.');
