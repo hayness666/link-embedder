@@ -5,7 +5,7 @@ import { cleanThreadsLinks, cleanYouTubeLinks } from './urls.js';
 import { buildPayload, extractLinks, hasNativeYouTubeVideo, parseSocialUrl } from './previews.js';
 import {shortLinks,shortFamily,expandShortLinks,expandRedditNativeShares,amazonShareContext} from './short-links.js';
 import { incompleteInstagramEmbeds } from './providers/instagram.js';
-import { waitForFacebookPreview, cleanFacebookPhotoSets } from './providers/facebook.js';
+import { waitForFacebookPreview, cleanFacebookPhotoSets, facebookNativePayload } from './providers/facebook.js';
 import { simplePayload, simpleCard, mergeAmazonEmbeds, incompleteAmazonEmbeds, incompletePinterestEmbeds } from './simple-cards.js';
 export function createHandler(config, { canSend, repost, log = () => {}, now = Date.now, makeCardPayload = (content, modes, embeds) => simplePayload(content, modes, embeds, fetch, log), expandLinks = expandShortLinks, nativeFacebook = waitForFacebookPreview, facebookPublicSources = facebedPublicSharing.allowedSources ?? [], facebookPublicKinds = facebedPublicSharing.allowedKinds ?? [], facebookPublicFetcher = fetch } = {}) {
   const guilds = new Map();
@@ -57,7 +57,13 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
       if (facebookPost) {
         const publicLink=eligibleFacebedFacebookLink(originalLinks[0]?.url);
         const usePublicHelper=config.modes.facebook==='facebed'&&publicLink&&(publicKinds.has(publicLink.kind)||publicSources.has(publicLink.url));
-        const native = usePublicHelper ? await publicPreview(message.content) : await nativeFacebook(message);
+        let native = usePublicHelper ? await publicPreview(message.content) : await nativeFacebook(message);
+        // A helper failure may reuse an already visible matching image/text
+        // preview, but never downgrade a playable native video or make another
+        // provider request after the helper declines the resource.
+        if (!native && usePublicHelper && publicLink.kind !== 'video') {
+          native = facebookNativePayload(message.content,message.embeds ?? []);
+        }
         const display = cleanFacebookPhotoSets(message.content);
         if (native) { native.components[0].content = display; await repost(message, native, display); }
         // Preserve the original when no usable native or public content is available.

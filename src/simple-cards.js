@@ -276,7 +276,7 @@ export function metadataFromFx(data, platform) {
   const spaces = [...new Set(spaceCandidates.map(twitterSpaceUrl).filter(Boolean))].slice(0,3);
   return { name: post.author?.name || '', username: post.author?.screen_name || '', caption: post.text || '', media, quote, spaces };
 }
-async function readBounded(url, fetcher, amazonRecovery = false) {
+async function readBounded(url, fetcher, amazonRecovery = false, outcome = {}) {
   let response;
   try {
     const maxBytes = savedStoryUrl(url) || publicStorySnapUrl(url) ? 2 * 1024 * 1024 : 524288;
@@ -294,6 +294,8 @@ async function readBounded(url, fetcher, amazonRecovery = false) {
       response = await fetcher(expected, {...options, redirect:'error'});
     }
     if (response.redirected || (response.url && response.url !== String(url) && !recoveredUrl)) return null;
+    outcome.status = response.status;
+    outcome.contentType = response.headers.get('content-type') || '';
     if (Number(response.headers.get('content-length')) > maxBytes) { await response.body?.cancel().catch(()=>{}); return null; }
     if (!response.ok || !/text\/html|application\/(?:json|activity\+json)/i.test(response.headers.get('content-type') || '')) return null;
     const reader = response.body.getReader(); let size = 0; const chunks = [];
@@ -312,6 +314,61 @@ async function readBounded(url, fetcher, amazonRecovery = false) {
     return html;
   } catch { return null; }
   finally { if (response?.body && !response.body.locked) await response.body.cancel().catch(() => {}); }
+}
+// Fallbacks use only the original public resource or a preview Discord already
+// obtained for exactly that resource. Never copy a native video/player into a card.
+const publicSourceFallbackPlatforms = new Set(['instagram','twitter','bluesky','reddit','tiktok']);
+const nativeFallbackPlatforms = new Set(['twitter','bluesky','reddit','tiktok','snapchat','facebook']);
+const unavailablePublicText = /(?:^|\b)(?:log in|login required|sign up|private account|account is private|protected account|access denied|not available|unavailable|age restricted|sensitive content|content warning)(?:\b|$)/i;
+function fallbackImage(raw, platform) {
+  if (!validMedia(raw,platform)) return false;
+  const u = new URL(raw);
+  if (platform === 'instagram') return instagramNativeImage(raw);
+  if (platform === 'twitter') return u.hostname === 'pbs.twimg.com' && u.pathname.startsWith('/media/') &&
+    (/\.(?:jpe?g|png|webp)$/i.test(u.pathname) || /^(?:jpe?g|png|webp)$/i.test(u.searchParams.get('format') || ''));
+  if (platform === 'bluesky') return u.hostname === 'cdn.bsky.app' && /^\/img\/(?:feed_thumbnail|feed_fullsize)\//.test(u.pathname)
+    && /@(?:jpe?g|png|webp)$/i.test(u.pathname);
+  if (platform === 'reddit') return ['i.redd.it','preview.redd.it'].includes(u.hostname) && /\.(?:jpe?g|png|webp)$/i.test(u.pathname);
+  return false; // No new media/CDN permissions for the other platforms.
+}
+export function matchedNativeFallback(link, embeds = []) {
+  if (!nativeFallbackPlatforms.has(link.platform)) return null;
+  for (const embed of embeds) {
+    if (parseSocialUrl(embed.url || '')?.url !== link.url) continue;
+    const title = typeof embed.title === 'string' ? embed.title : '';
+    const caption = typeof embed.description === 'string' ? embed.description : '';
+    if (unavailablePublicText.test(title + ' ' + caption)
+      || (link.platform === 'tiktok' && tiktokShell(title,caption))) continue;
+    const media = [embed.image?.url,embed.thumbnail?.url].filter(raw=>fallbackImage(raw,link.platform)).slice(0,1);
+    const name = typeof embed.author?.name === 'string' ? embed.author.name : '';
+    if (title || caption || media.length) return {title,caption,name,media,mediaUnavailable:!media.length};
+  }
+  return null;
+}
+export function publicSourceFallbackMetadata(html, link) {
+  if (!publicSourceFallbackPlatforms.has(link.platform) || typeof html !== 'string') return null;
+  const tags = readMeta(html), identity = tags.get('og:url') || [];
+  if (identity.length !== 1 || parseSocialUrl(identity[0])?.url !== link.url) return null;
+  const title = tags.get('og:title')?.[0] || '', caption = tags.get('og:description')?.[0] || '';
+  if (!title && !caption || unavailablePublicText.test(title+' '+caption)
+    || (link.platform === 'tiktok' && tiktokShell(title,caption))) return null;
+  const media = (tags.get('og:image') || []).filter(raw=>fallbackImage(raw,link.platform)).slice(0,1);
+  return {title,caption,media,mediaUnavailable:!media.length};
+}
+async function recoverPublicPreview(link, native, fetcher, outcome, log) {
+  if (native?.media?.length) return native;
+  // Only service errors allow an extra ordinary request to the source site.
+  // 401/403/404/429, invalid metadata, protected posts and challenges must not
+  // trigger alternative network requests. A failed source is never retried.
+  if (publicSourceFallbackPlatforms.has(link.platform) && outcome.status >= 500 && outcome.status < 600) {
+    log('preview_source_fallback');
+    const sourceOutcome = {};
+    const html = await readBounded(link.url,fetcher,false,sourceOutcome);
+    const source = /^text\/html(?:;|$)/i.test(sourceOutcome.contentType || '') ? publicSourceFallbackMetadata(html,link) : null;
+    if (source) return {...source,title:source.title || native?.title || '',caption:source.caption || native?.caption || '',name:native?.name || ''};
+    return native;
+  }
+  return native;
 }
 export function simpleCard(link, metadata = null) {
   const brand = brands[link.platform];
@@ -503,21 +560,29 @@ export async function simplePayload(content, modes, existingEmbeds = [], fetcher
       return simpleCard(link,{caption:`${({story:'Story',highlight:'Highlight',profile:'Profile'}[link.kind])} preview unavailable.`});
     }
     if (link.platform === 'instagram' && modes.instagram === 'oginstagram') {
-      const payload = await instagramPayload(link.url, modes, fetcher);
+      const outcome = {};
+      const payload = await instagramPayload(link.url, modes, fetcher, outcome);
       if (payload) return payload.components[0];
       log('instagram_helper_unavailable');
       // A provider failure must not silently discard a usable native thumbnail.
-      // No new provider, login, or media fetch is needed.
-      return simpleCard(link, instagramNativeMetadata(link, existingEmbeds));
+      // On service errors only, ordinary public source metadata can help.
+      return simpleCard(link, await recoverPublicPreview(link,instagramNativeMetadata(link,existingEmbeds),fetcher,outcome,log));
+    }
+    if (link.platform === 'instagram') {
+      const native = instagramNativeMetadata(link,existingEmbeds);
+      return simpleCard(link,modes.instagram === 'native' && native ? {...native,media:[],nativeAvailable:true} : native);
     }
     let metadata = null;
+    let helperAttempted = false;
+    const helperOutcome = {};
     if (modes[link.platform] === helperModes[link.platform] && link.platform !== 'instagram') {
       const original = new URL(link.url);
       let url = helperUrl(link, modes[link.platform]);
       if (link.platform === 'twitter') url = `https://api.fxtwitter.com/2/status/${original.pathname.split('/').pop()}`;
       if (link.platform === 'bluesky') { const p = original.pathname.split('/'); url = `https://api.fxbsky.app/2/status/${encodeURIComponent(p[2])}/${p[4]}`; }
       if (link.platform === 'threads') url = `${url.replace(/\/$/,'')}/activity`;
-      const body = await readBounded(url, fetcher);
+      helperAttempted = true;
+      const body = await readBounded(url, fetcher, false, helperOutcome);
       if (body) {
         try { metadata = link.platform === 'threads' ? metadataFromThreads(JSON.parse(body),link.url) : ['twitter','bluesky'].includes(link.platform) ? metadataFromFx(JSON.parse(body), link.platform) : metadataFromHtml(body, link.platform, link.url); } catch { /* leave original link available */ }
       }
@@ -565,8 +630,14 @@ export async function simplePayload(content, modes, existingEmbeds = [], fetcher
       }
     }
     if (!metadata || (!metadata.title && !metadata.name && !metadata.media?.length && !metadata.caption)) {
-      const embed = existingEmbeds.find(e => parseSocialUrl(e.url || '')?.url === link.url);
-      if (embed && link.platform !== 'amazon' && link.platform !== 'threads' && !(link.platform === 'tiktok' && tiktokShell(embed.title, embed.description))) metadata = { name: embed.author?.name || '', title: embed.title || '', caption: embed.description || '', media: link.platform === 'amazon' ? [embed.image?.url || embed.thumbnail?.url].filter(u=>u && validMedia(u,'amazon')) : [] };
+      // A successful-but-invalid helper response can describe a private, sensitive
+      // or mismatched post. Do not try another provider for that response.
+      const unavailable = !helperAttempted || helperOutcome.status === undefined ||
+        helperOutcome.status === 403 || helperOutcome.status >= 500 && helperOutcome.status < 600;
+      if (unavailable && link.platform !== 'amazon' && link.platform !== 'threads') {
+        const native = matchedNativeFallback(link,existingEmbeds);
+        metadata = helperAttempted ? await recoverPublicPreview(link,native,fetcher,helperOutcome,log) : native;
+      }
     }
     // A companion is separate from the untouched source's native player/gallery.
     // Do not add a second thumbnail for sites already showing native media.
