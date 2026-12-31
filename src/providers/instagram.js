@@ -1,4 +1,4 @@
-import { extractLinks } from '../previews.js';
+import { extractLinks, parseSocialUrl } from '../previews.js';
 import { helperUrl } from '../adapters.js';
 import { footer } from '../platform-brands.js';
 import { plain, cardHeading, imageCardComponents } from '../card-format.js';
@@ -64,4 +64,36 @@ export async function instagramPayload(content, modes, fetcher = fetch) {
     return { flags: 32768, components: [card], allowedMentions: { parse: [], repliedUser: false } };
   } catch { return null; }
   finally { if (response?.body && !response.body.locked) await response.body.cancel().catch(() => {}); }
+}
+
+// Discord already obtained this public thumbnail. Only reuse exact-post metadata
+// and an image URL on a narrowly allowed Instagram/Meta CDN; never fetch private media.
+export function instagramNativeImage(raw) {
+  if (typeof raw !== 'string' || raw.length > 2048 || !/^https:\/\/[a-z0-9.-]+\//i.test(raw) || /[\\\u0000-\u0020]/.test(raw)) return false;
+  try {
+    const u = new URL(raw);
+    return !u.username && !u.password && !u.port && !u.hash
+      && /^scontent(?:-[a-z0-9-]+)?\.(?:cdninstagram\.com|xx\.fbcdn\.net)$/.test(u.hostname)
+      && /\.(?:jpe?g|png|webp)$/i.test(u.pathname);
+  } catch { return false; }
+}
+
+export function instagramNativeMetadata(link, embeds = []) {
+  let textFallback = null;
+  for (const embed of embeds) {
+    if (parseSocialUrl(embed.url || '')?.url !== link.url) continue;
+    const title = typeof embed.title === 'string' ? embed.title : '';
+    const caption = typeof embed.description === 'string' ? embed.description : '';
+    if (/log in|login required|sign up|private account|account is private|content (?:isn't|is not) available|unavailable|access denied/i.test(title + ' ' + caption)) continue;
+    const media = [embed.image?.url, embed.thumbnail?.url].filter(instagramNativeImage).slice(0, 1);
+    const metadata = { title, caption, name: embed.author?.name || '', media };
+    if (media.length) return metadata;
+    if (!textFallback && (title || caption)) textFallback = { ...metadata, mediaUnavailable: true };
+  }
+  return textFallback;
+}
+
+export function incompleteInstagramEmbeds(links, embeds) {
+  return links.some(link => link.platform === 'instagram' && ['reel', 'photo or post'].includes(link.kind)
+    && !instagramNativeMetadata(link, embeds)?.media.length);
 }

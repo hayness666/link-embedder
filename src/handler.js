@@ -4,9 +4,10 @@ import facebedPublicSharing from './facebook-facebed-allowlist.json' with {type:
 import { cleanThreadsLinks, cleanYouTubeLinks } from './urls.js';
 import { buildPayload, extractLinks, hasNativeYouTubeVideo, parseSocialUrl } from './previews.js';
 import {shortLinks,shortFamily,expandShortLinks,expandRedditNativeShares,amazonShareContext} from './short-links.js';
+import { incompleteInstagramEmbeds } from './providers/instagram.js';
 import { waitForFacebookPreview, cleanFacebookPhotoSets } from './providers/facebook.js';
 import { simplePayload, simpleCard, mergeAmazonEmbeds, incompleteAmazonEmbeds, incompletePinterestEmbeds } from './simple-cards.js';
-export function createHandler(config, { canSend, repost, log = () => {}, now = Date.now, makeCardPayload = simplePayload, expandLinks = expandShortLinks, nativeFacebook = waitForFacebookPreview, facebookPublicSources = facebedPublicSharing.allowedSources ?? [], facebookPublicKinds = facebedPublicSharing.allowedKinds ?? [], facebookPublicFetcher = fetch } = {}) {
+export function createHandler(config, { canSend, repost, log = () => {}, now = Date.now, makeCardPayload = (content, modes, embeds) => simplePayload(content, modes, embeds, fetch, log), expandLinks = expandShortLinks, nativeFacebook = waitForFacebookPreview, facebookPublicSources = facebedPublicSharing.allowedSources ?? [], facebookPublicKinds = facebedPublicSharing.allowedKinds ?? [], facebookPublicFetcher = fetch } = {}) {
   const guilds = new Map();
   if(!Array.isArray(facebookPublicSources)||facebookPublicSources.some(x=>typeof x!=='string'))throw new Error('Invalid Facebook public source allowlist.');
   if(!Array.isArray(facebookPublicKinds)||facebookPublicKinds.some(x=>!['photo','video','post'].includes(x)))throw new Error('Invalid Facebook public format allowlist.');
@@ -20,7 +21,11 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
       || (config.channelIds.size && !config.channelIds.has(message.channelId))
       || message.author?.bot || message.webhookId || message.system || message.flags?.has(4)) return;
     try { message=await refreshReopenedThreadMessage(message); } catch { return; }
-    if (!message || !canSend(message)) return;
+    if (!message) return;
+    if (!canSend(message)) {
+      if (extractLinks(message.content ?? '').some(link => ['instagram','tiktok'].includes(link.platform) && config.modes[link.platform] && config.modes[link.platform] !== 'off')) log('social_preview_not_sendable');
+      return;
+    }
     // Leave Discord's native video previews and original author controls intact.
     if (hasNativeYouTubeVideo(message.content ?? '')) return;
     const originalLinks = extractLinks(message.content ?? '');
@@ -90,12 +95,14 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
       let availableEmbeds = message.embeds ?? [];
       if (amazon) availableEmbeds = mergeAmazonEmbeds([], amazonShareContext(message.content ?? '', availableEmbeds, resolvedShares).embeds);
       const pinterest = previewLinks.some(link => link.platform === 'pinterest');
+      const instagram = config.modes.instagram === 'oginstagram' && previewLinks.some(link => link.platform === 'instagram' && ['reel', 'photo or post'].includes(link.kind));
       const communities = previewLinks.filter(link => link.platform === 'reddit' && link.kind === 'subreddit');
       const needsRefresh = () => (amazon && incompleteAmazonEmbeds(previewLinks, availableEmbeds))
         || (pinterest && incompletePinterestEmbeds(previewLinks, availableEmbeds))
+        || (instagram && incompleteInstagramEmbeds(previewLinks, availableEmbeds))
         || communities.some(link => !availableEmbeds.some(embed => parseSocialUrl(embed.url || '')?.url === link.url && (embed.title || embed.description)))
         || (!amazon && !pinterest && !availableEmbeds.length);
-      if ((keepNative || amazon || pinterest || communities.length) && needsRefresh() && message.channel?.messages?.fetch) {
+      if ((keepNative || amazon || pinterest || instagram || communities.length) && needsRefresh() && message.channel?.messages?.fetch) {
         for (const delay of [1000,2000]) {
           await new Promise(resolve => setTimeout(resolve,delay));
           try {
@@ -126,7 +133,8 @@ export function createHandler(config, { canSend, repost, log = () => {}, now = D
       // Preserve surrounding prose; validated Amazon shares display their product URL.
       if (payload.flags === 32768 && payload.components[0]?.type === 10) payload.components[0].content = cleanYouTubeLinks(cleanThreadsLinks(amazonContext.display));
       if (config.repostEnabled) {
-        if (repost) await repost(message, payload, cleanYouTubeLinks(cleanThreadsLinks(amazonContext.display)));
+        if (repost && await repost(message, payload, cleanYouTubeLinks(cleanThreadsLinks(amazonContext.display))) === false
+          && previewLinks.some(link => ['instagram','tiktok'].includes(link.platform))) log('social_preview_replacement_skipped');
         return; // Replacement-only mode never falls back to a separate message.
       }
       await message.channel.send(payload);

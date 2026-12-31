@@ -74,3 +74,59 @@ test('headings use trusted original URLs and distinguish reels from posts',()=>{
  assert.equal(cardHeading({platform:'twitter',url:'https://evil.test/'}),'');
  assert.ok(!cardHeading({platform:'threads',url:'https://www.threads.com/@example/post/abc123'},'[bad](https://evil.test)').includes('https://evil.test'));
 });
+
+test('Instagram 403 falls back to matching Discord-provided thumbnail without contacting a new provider', async () => {
+  const {simplePayload} = await import('../../src/simple-cards.js');
+  const image = 'https://scontent-den1-1.cdninstagram.com/v/t51/flowers.jpg?token=example';
+  const embed = {url:link.url, title:'Paper flowers', description:'A garden craft', thumbnail:{url:image}};
+  const calls = [], logs = [];
+  const payload = await simplePayload(link.url, {instagram:'oginstagram'}, [embed], async (u,o)=>{
+    calls.push(u);assert.equal(o.redirect,'error');return new Response(null,{status:403});
+  }, event=>logs.push(event));
+  assert.deepEqual(calls,['https://oginstagram.com/reel/ABC?e=c']);
+  assert.deepEqual(logs,['instagram_helper_unavailable']);
+  assert.equal(payload.components[1].components.find(c=>c.type===12).items[0].media.url,image);
+  assert.match(JSON.stringify(payload),/A garden craft/);
+  assert.doesNotMatch(JSON.stringify(payload),/Media preview unavailable/);
+});
+
+test('Instagram rejects mismatched or restricted native thumbnails and emits an honest fallback', async () => {
+  const {simplePayload} = await import('../../src/simple-cards.js');
+  const image = 'https://scontent-den1-1.cdninstagram.com/v/t51/flowers.jpg';
+  for (const embed of [
+    {url:'https://www.instagram.com/reel/OTHER',thumbnail:{url:image}},
+    {url:link.url,title:'Log in to view',thumbnail:{url:image}},
+    {url:link.url,thumbnail:{url:'https://scontent-den1-1.cdninstagram.com.evil.test/flowers.jpg'}},
+    {url:link.url,thumbnail:{url:'https://user@scontent-den1-1.cdninstagram.com/flowers.jpg'}},
+    {url:link.url,thumbnail:{url:'https://scontent-den1-1.cdninstagram.com:443/flowers.jpg'}},
+    {url:link.url,thumbnail:{url:'https://scontent-den1-1.cdninstagram.com/flowers.mp4'}},
+    {url:link.url,description:'A garden craft'}
+  ]) {
+    const payload = await simplePayload(link.url,{instagram:'oginstagram'},[embed],async()=>new Response(null,{status:403}));
+    assert.match(JSON.stringify(payload),/Media preview unavailable/);
+    assert.ok(!payload.components[1].components.some(c=>c.type===12));
+  }
+});
+
+test('Instagram helper wins over native fallback when it works', async () => {
+  const {simplePayload}=await import('../../src/simple-cards.js');
+  const embed={url:link.url,thumbnail:{url:'https://scontent-den1-1.cdninstagram.com/flowers.jpg'}};
+  const payload=await simplePayload(link.url,{instagram:'oginstagram'},[embed],async()=>new Response(document(),{headers:{'content-type':'text/html'}}));
+  assert.equal(payload.components[1].components.find(c=>c.type===12).items[0].media.url,'https://oginstagram.com/offload/ABC/1?v=2');
+});
+
+test('handler uses delayed matching Instagram thumbnail when helper is denied, preserves source and respects permissions',async()=>{
+  const {createHandler}=await import('../../src/handler.js');
+  const {readConfig}=await import('../../src/config.js');
+  const {simplePayload}=await import('../../src/simple-cards.js');
+  const cfg=readConfig({PROVIDER_SHARING_APPROVED:'yes',REPOST_AS_AUTHOR:'yes'});
+  const image='https://scontent-den1-1.cdninstagram.com/flowers.jpg';
+  const embed={url:link.url,thumbnail:{url:image}};
+  let replied=0, fetched=0, rendered=0;
+  const message={id:'1',guildId:'2',channelId:'3',content:link.url,embeds:[],channel:{messages:{fetch:async()=>{fetched++;return {content:link.url,embeds:[embed]};}},send:async()=>assert.fail('No separate reply')}};
+  const handler=createHandler(cfg,{canSend:()=>true,makeCardPayload:(c,m,e)=>{rendered++;return simplePayload(c,m,e,async()=>new Response(null,{status:403}));},repost:async(m,p,display)=>{replied++;assert.equal(display,link.url);assert.equal(p.components[1].components.find(c=>c.type===12).items[0].media.url,image);return true;}});
+  await handler(message);assert.deepEqual([replied,fetched,rendered],[1,1,1]);
+  const logs=[];
+  await createHandler(cfg,{canSend:()=>false,log:code=>logs.push(code),makeCardPayload:()=>assert.fail('No render without permission')})(message);
+  assert.deepEqual(logs,['social_preview_not_sendable']);
+});
