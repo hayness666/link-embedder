@@ -83,3 +83,13 @@ test('post-defer lookup and webhook failures edit the private response without e
   await createManagementHandler(f.store,config)(f.interaction);assert.match(f.calls.at(-1).content,/cannot be managed/);assert.equal(f.calls.at(-1).components,undefined);assert.doesNotMatch(JSON.stringify(f.calls),/secret/);
  }
 });
+
+test('private management menu includes the same website link for owners and other viewers',()=>{
+ for(const [owner,marked,labels] of [[true,false,['Edit Post','Delete Post','Mark NSFW']],[true,true,['Edit Post','Delete Post','Remove spoiler']],[false,false,['Mark NSFW']],[false,true,['Mark NSFW']]]) {
+  const menu=managementMenu(id,owner,marked);
+  assert.equal(menu.flags,64);
+  assert.deepEqual(menu.components[0].components.map(c=>c.label),labels);
+  assert.deepEqual(menu.components[1],{type:1,components:[{type:2,style:5,label:'Learn more about Link Embedder',url:'https://hayness666.github.io/link-embedder/'}]});
+  assert.equal(menu.components.length,2);
+ }
+});
