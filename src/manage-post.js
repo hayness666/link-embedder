@@ -28,7 +28,7 @@ export function managementMenu(id, isOwner = true, marked = false) {
   return {flags:64,allowedMentions:{parse:[]},components:[{type:1,components:[
     ...(isOwner ? [{type:2,style:3,label:'Edit Post',custom_id:`manage:edit:${id}`},{type:2,style:4,label:'Delete Post',custom_id:`manage:delete:${id}`}] : []),
     isOwner&&marked ? {type:2,style:2,label:'Remove spoiler',custom_id:`manage:unspoiler:${id}`} : {type:2,style:1,label:'Mark NSFW',custom_id:`manage:nsfw:${id}`}
-  ]}]};
+  ]},{type:1,components:[{type:2,style:5,label:'Learn more about Link Embedder',url:'https://hayness666.github.io/link-embedder/'}]}]};
 }
 export function createManagementHandler(store, config, log = () => {}) {
   const busy = new Set();
