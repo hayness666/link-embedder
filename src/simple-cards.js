@@ -4,14 +4,14 @@ import {fetchUpscrolled,upscrolledImage} from './providers/upscrolled.js';
 import { snapchatAttachment, savedStoryMetadata, publicStorySnapMetadata, savedStoryUrl, publicStorySnapUrl } from './providers/snapchat.js';
 import { brands, footer } from './platform-brands.js';
 import { extractLinks, parseSocialUrl, hasNativeYouTubeVideo } from './previews.js';
-import { helperUrl } from './adapters.js';
+import { helperUrl, backupRequests, providerOutage, transportUnavailable } from './adapters.js';
 import { helperModes } from './config.js';
 import { resolveRedditVideo } from './short-links.js';
 import { instagramPayload, instagramNativeImage, instagramNativeMetadata } from './providers/instagram.js';
 import { shortCaption, shortQuote, sourceText, plain, cardHeading, cardSeparator, cardHeaderComponents } from './card-format.js';
 
 const tiktokVideoRoute = /^\/generate\/video\/(\d{1,30})\.mp4$/;
-const tiktokVideoHosts = new Set(['tnktok.com','offload.tnktok.com']);
+const tiktokVideoHosts = new Set(['tnktok.com','offload.tnktok.com','tiktxk.com']);
 const tiktokCdnHosts = new Set(['v16m-default.tiktokcdn-us.com']);
 function tiktokHTTPSURL(raw) {
   if (typeof raw !== 'string' || raw.length > 2048 || !raw.startsWith('https://')) return null;
@@ -20,14 +20,14 @@ function tiktokHTTPSURL(raw) {
     return url.protocol === 'https:' && !url.username && !url.password && !url.port && !url.hash ? url : null;
   } catch { return null; }
 }
-function tiktokVideoURL(raw, expectedId) {
+function tiktokVideoURL(raw, expectedId, allowBackup = false) {
   const url = tiktokHTTPSURL(raw);
-  if (!url || !tiktokVideoHosts.has(url.hostname) || url.search) return null;
-  const id = tiktokVideoRoute.exec(url.pathname)?.[1];
+  if (!url || !tiktokVideoHosts.has(url.hostname) || url.search || url.hostname==='tiktxk.com' && !allowBackup) return null;
+  const id = (url.hostname==='tiktxk.com' ? /^\/meta\/(\d{1,30})\/video$/ : tiktokVideoRoute).exec(url.pathname)?.[1];
   return id && (!expectedId || id === expectedId) ? url : null;
 }
-async function tiktokVideoAttachment(raw, expectedId, fetcher, budget) {
-  let url = tiktokVideoURL(raw, expectedId);
+async function tiktokVideoAttachment(raw, expectedId, fetcher, budget, allowBackup = false) {
+  let url = tiktokVideoURL(raw, expectedId, allowBackup);
   if (!url || budget.remaining <= 0) return null;
   let response, reader;
   const options = {redirect:'manual',signal:AbortSignal.timeout(8000),headers:{Accept:'video/mp4'}};
@@ -88,11 +88,11 @@ export function pinterestAuthor(raw) {
     return {username:match[1],profileUrl:`https://www.pinterest.com/${match[1]}/`};
   }catch{return null;}
 }
-export function validMedia(raw, platform) {
+export function validMedia(raw, platform, allowBackup = false) {
   try {
     const u = new URL(raw);
     return typeof raw === 'string' && raw.length <= 2048 && u.protocol === 'https:' && !u.username && !u.password && !u.port && !u.hash
-      && ((platform === 'instagram' && instagramNativeImage(raw)) || (platform === 'facebook' && facebookReelVideo(raw)) || (platform === 'upscrolled' && upscrolledImage(raw)) || (platform === 'bluesky' && blueskyCacheVideo(raw, u)) || (mediaHosts[platform] || []).includes(u.hostname) || (platform === 'tiktok' && !!tiktokVideoURL(raw)) || (platform === 'threads' && /^(?:scontent|video)-[a-z0-9-]+\.cdninstagram\.com$/.test(u.hostname)) || (['facebook','threads'].includes(platform) && /^scontent-[a-z0-9-]+\.xx\.fbcdn\.net$/.test(u.hostname)));
+      && ((platform === 'instagram' && (instagramNativeImage(raw) || (allowBackup && ['vxinstagram.com','fxig.seria.moe'].includes(u.hostname) && /^\/offload\/[A-Za-z0-9_-]{1,100}\/0(?:\.mp4)?$/.test(u.pathname) && !u.search))) || (platform === 'facebook' && facebookReelVideo(raw)) || (platform === 'upscrolled' && upscrolledImage(raw)) || (platform === 'bluesky' && blueskyCacheVideo(raw, u)) || (mediaHosts[platform] || []).includes(u.hostname) || (platform === 'tiktok' && (!!tiktokVideoURL(raw,undefined,allowBackup) || (allowBackup && u.hostname==='tiktxk.com' && /^\/meta\/\d{1,30}\/image\/[0-3]$/.test(u.pathname) && !u.search))) || (platform === 'threads' && /^(?:scontent|video)-[a-z0-9-]+\.cdninstagram\.com$/.test(u.hostname)) || (['facebook','threads'].includes(platform) && /^scontent-[a-z0-9-]+\.xx\.fbcdn\.net$/.test(u.hostname)));
   } catch { return false; }
 }
 const decode = value => value.replace(/&(?:amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);/gi, entity => {
@@ -276,11 +276,11 @@ export function metadataFromFx(data, platform) {
   const spaces = [...new Set(spaceCandidates.map(twitterSpaceUrl).filter(Boolean))].slice(0,3);
   return { name: post.author?.name || '', username: post.author?.screen_name || '', caption: post.text || '', media, quote, spaces };
 }
-async function readBounded(url, fetcher, amazonRecovery = false, outcome = {}) {
+async function readBounded(url, fetcher, amazonRecovery = false, outcome = {}, timeout = 8000) {
   let response;
   try {
     const maxBytes = savedStoryUrl(url) || publicStorySnapUrl(url) ? 2 * 1024 * 1024 : 524288;
-    const signal = AbortSignal.timeout(8000);
+    const signal = AbortSignal.timeout(timeout);
     const options = { redirect: amazonRecovery ? 'manual' : 'error', signal, headers: {
       'User-Agent': 'Discordbot (Link Embedder public preview)', Accept: 'text/html, application/json, application/activity+json' } };
     response = await fetcher(url, options);
@@ -312,7 +312,7 @@ async function readBounded(url, fetcher, amazonRecovery = false, outcome = {}) {
       if (identity !== recoveredUrl || !amazonProductTitle(title)) return null;
     }
     return html;
-  } catch { return null; }
+  } catch (error) { if (!response) outcome.transportUnavailable = transportUnavailable(error); return null; }
   finally { if (response?.body && !response.body.locked) await response.body.cancel().catch(() => {}); }
 }
 // Fallbacks use only the original public resource or a preview Discord already
@@ -355,18 +355,129 @@ export function publicSourceFallbackMetadata(html, link) {
   const media = (tags.get('og:image') || []).filter(raw=>fallbackImage(raw,link.platform)).slice(0,1);
   return {title,caption,media,mediaUnavailable:!media.length};
 }
-async function recoverPublicPreview(link, native, fetcher, outcome, log) {
+// Compare exact resource identities rather than accepting arbitrary media or a
+// helper's generic error/landing page. Only the documented response schemas are used.
+function sameBackupPost(raw, link, photoAlias = false) {
+  const actual = parseSocialUrl(raw || '');
+  if (actual?.platform !== link.platform) return false;
+  if (actual.url === link.url) return true;
+  const a = new URL(actual.url).pathname, b = new URL(link.url).pathname;
+  if (link.platform === 'reddit') {
+    const id = p=>/\/comments\/([A-Za-z0-9]+)(?:\/|$)/.exec(p)?.[1];
+    return actual.kind==='post' && id(a) && id(a)===id(b);
+  }
+  if (link.platform === 'tiktok') {
+    return (actual.kind===link.kind || (photoAlias && actual.kind==='video' && link.kind==='photo')) && a.split('/').at(-1)===b.split('/').at(-1)
+      && (b.startsWith('/@/') || a.split('/')[1]===b.split('/')[1]);
+  }
+  if (link.platform === 'twitter') return actual.kind==='post' && a.toLowerCase()===b.toLowerCase();
+  return false;
+}
+function backupInstagramMedia(raw, link, host, video) {
+  if (typeof raw!=='string' || !/^https:\/\/[a-z0-9.-]+\//i.test(raw)) return false;
+  try {
+    const u = new URL(raw), code = new URL(link.url).pathname.split('/')[2];
+    const match = /^\/offload\/([A-Za-z0-9_-]+)\/(\d{1,3})(\.mp4)?$/.exec(u.pathname);
+    return raw.length<=2048 && u.hostname===host && !u.port && !u.username && !u.password && !u.search && !u.hash &&
+      match?.[1]===code && match[2]==='0' && !!match[3]===video;
+  } catch { return false; }
+}
+function safeBackupVideo(raw, platform) {
+  if (typeof raw!=='string' || !/^https:\/\/[a-z0-9.-]+\//i.test(raw) || !validMedia(raw,platform)) return false;
+  const u=new URL(raw);
+  const hosts={twitter:'video.twimg.com',reddit:'v.redd.it',bluesky:'video.bsky.app'};
+  return u.hostname===hosts[platform] && /\.mp4$/i.test(u.pathname);
+}
+export function backupMetadata(body, link, host, contentType) {
+  if (typeof body!=='string' || !backupRequests(link).some(endpoint=>endpoint.host===host)) return null;
+  if (host==='api.vxtwitter.com' || host==='www.tiktok.com' || host==='publish.x.com') {
+    if (!/^application\/json(?:;|$)/i.test(contentType || '')) return null;
+    try {
+      const data=JSON.parse(body);
+      if (host==='api.vxtwitter.com') {
+        if (!sameBackupPost(data.tweetURL,link) || data.tweetID!==new URL(link.url).pathname.split('/').at(-1)
+          || data.possibly_sensitive!==false || typeof data.text!=='string' || unavailablePublicText.test(data.text)) return null;
+        const media=(Array.isArray(data.mediaURLs)?data.mediaURLs:[]).filter(raw=>fallbackImage(raw,'twitter') || safeBackupVideo(raw,'twitter')).slice(0,10);
+        return {name:typeof data.user_name==='string'?data.user_name:'',username:typeof data.user_screen_name==='string'?data.user_screen_name:'',caption:data.text,media,mediaUnavailable:!media.length};
+      }
+      if (host==='www.tiktok.com') {
+        if (data.provider_name!=='TikTok' || data.type!=='video' || String(data.embed_product_id)!==new URL(link.url).pathname.split('/').at(-1)
+          || typeof data.title!=='string' || unavailablePublicText.test(data.title)) return null;
+        return {name:typeof data.author_name==='string'?data.author_name:'',caption:data.title,media:[],mediaUnavailable:true};
+      }
+      if (!sameBackupPost(data.url,link) || !['Twitter','X'].includes(data.provider_name) || typeof data.author_name!=='string') return null;
+      // Never execute or emit the returned embed HTML. Preserve authorship and
+      // original link as a minimal fallback if the public oEmbed is available.
+      return {name:data.author_name,media:[],mediaUnavailable:true};
+    } catch { return null; }
+  }
+  if (!/^text\/html(?:;|$)/i.test(contentType || '')) return null;
+  const tags=readMeta(body), get=key=>tags.get(key)?.[0] || '';
+  const identity=tags.get('og:url') || [];
+  if (identity.length!==1 || !sameBackupPost(identity[0],link,host==='www.tiktxk.com' && get('og:type')==='image.other')) return null;
+  const title=get('og:title'),caption=get('og:description');
+  if (unavailablePublicText.test(title+' '+caption) || tiktokShell(title,caption)) return null;
+  if (link.platform==='instagram') {
+    const videos=get('og:video:type')==='video/mp4' ? [get('og:video:secure_url'),get('og:video')].filter(raw=>backupInstagramMedia(raw,link,host,true)) : [];
+    const images=(tags.get('og:image')||[]).filter(raw=>backupInstagramMedia(raw,link,host,false) || instagramNativeImage(raw));
+    const media=videos.length?[videos[0]]:images.slice(0,1);
+    return media.length ? {media,caption,mediaUnavailable:false,backupMedia:true} : null;
+  }
+  if (link.platform==='tiktok') {
+    const actual=parseSocialUrl(identity[0]);
+    const username=new URL(actual.url).pathname.split('/')[1].slice(1);
+    if (!username) return null;
+    const id=new URL(link.url).pathname.split('/').at(-1);
+    if (link.kind==='photo' && get('og:type')==='image.other') {
+      const media=(tags.get('og:image')||[]).filter(raw=>{
+        try {const u=new URL(raw);return /^https:\/\/tiktxk\.com\//.test(raw) && !u.search && !u.hash && u.pathname.startsWith(`/meta/${id}/image/`) && validMedia(raw,'tiktok',true);} catch {return false;}
+      }).slice(0,4);
+      return media.length?{username,media,backupMedia:true}:null;
+    }
+    const video=get('og:video');
+    if (link.kind!=='video' || get('og:video:type')!=='video/mp4' || !tiktokVideoURL(video,id,true) || new URL(video).hostname!=='tiktxk.com') return null;
+    return {username,tiktokVideo:video,media:[],mediaUnavailable:true,backupMedia:true};
+  }
+  if (link.platform==='reddit') {
+    const author=/^u\/([A-Za-z0-9_-]{1,30}) on r\/([A-Za-z0-9_]{1,30})$/.exec(title);
+    if (!author) return null;
+    const video=get('og:video:type')==='video/mp4' && [get('og:video:secure_url'),get('og:video')].find(raw=>safeBackupVideo(raw,'reddit'));
+    const media=video?[video]:(tags.get('og:image')||[]).filter(raw=>fallbackImage(raw,'reddit')).slice(0,10);
+    return {username:author[1],community:author[2],title:get('twitter:creator'),caption,media,mediaUnavailable:!media.length};
+  }
+  if (link.platform==='bluesky') {
+    const video=get('og:video:type')==='video/mp4' && [get('og:video:secure_url'),get('og:video')].find(raw=>safeBackupVideo(raw,'bluesky'));
+    const media=video?[video]:(tags.get('og:image')||[]).filter(raw=>fallbackImage(raw,'bluesky')).slice(0,10);
+    const name=title || get('twitter:title');
+    if (!caption && !name && !media.length) return null;
+    return {name,caption,media,mediaUnavailable:!media.length};
+  }
+  return null;
+}
+async function recoverPublicPreview(link, native, fetcher, outcome, log, backupsApproved = false) {
+  if (native?.media?.length && !backupsApproved) return native;
+  // Independent helpers are consulted only after a genuine service outage and
+  // separate approval of the named recipients. Stop on a denial, malformed
+  // response, or mismatched identity. Never rotate around access restrictions.
+  let lastOutcome=outcome;
+  if (backupsApproved && providerOutage(outcome)) {
+    for (const endpoint of backupRequests(link)) {
+      log('preview_backup_attempt');
+      const backupOutcome={};
+      const body=await readBounded(endpoint.url,fetcher,false,backupOutcome,4000);
+      const backup=backupMetadata(body,link,endpoint.host,backupOutcome.contentType);
+      if (backup) { log('preview_backup_used'); return backup.media?.length || backup.tiktokVideo || !native?.media?.length ? backup : {...backup,...native}; }
+      if (!providerOutage(backupOutcome)) return native;
+      lastOutcome=backupOutcome;
+    }
+  }
   if (native?.media?.length) return native;
-  // Only service errors allow an extra ordinary request to the source site.
-  // 401/403/404/429, invalid metadata, protected posts and challenges must not
-  // trigger alternative network requests. A failed source is never retried.
-  if (publicSourceFallbackPlatforms.has(link.platform) && outcome.status >= 500 && outcome.status < 600) {
+  if (publicSourceFallbackPlatforms.has(link.platform) && (lastOutcome.status>=500 && lastOutcome.status<600 || backupsApproved && providerOutage(lastOutcome))) {
     log('preview_source_fallback');
     const sourceOutcome = {};
     const html = await readBounded(link.url,fetcher,false,sourceOutcome);
     const source = /^text\/html(?:;|$)/i.test(sourceOutcome.contentType || '') ? publicSourceFallbackMetadata(html,link) : null;
     if (source) return {...source,title:source.title || native?.title || '',caption:source.caption || native?.caption || '',name:native?.name || ''};
-    return native;
   }
   return native;
 }
@@ -376,7 +487,7 @@ export function simpleCard(link, metadata = null) {
   const textFirst = ['twitter','threads','bluesky','upscrolled'].includes(link.platform);
   const name = typeof metadata?.name === 'string' ? plain(metadata.name).slice(0, 160) : '';
   const user = typeof metadata?.username === 'string' ? plain(metadata.username.replace(/^@/, '')).slice(0, 120) : '';
-  const media = (metadata?.media || []).filter(url => validMedia(url, link.platform)).slice(0, 10);
+  const media = (metadata?.media || []).filter(url => validMedia(url, link.platform, metadata?.backupMedia===true)).slice(0, 10);
   let title = typeof metadata?.title === 'string' ? metadata.title.trim() : '';
   const community = link.platform === 'reddit' ? /^\/r\/([A-Za-z0-9_]{1,30})(?:\/|$)/.exec(new URL(link.url).pathname)?.[1] || (/^[A-Za-z0-9_]{1,30}$/.test(metadata?.community || '') ? metadata.community : '') : '';
   if (community) title = title.replace(new RegExp(`^r/${community}:\\s*`, 'i'), '');
@@ -490,7 +601,7 @@ async function youtubeMetadata(link, existingEmbeds, fetcher) {
   return metadata;
 }
 
-export async function simplePayload(content, modes, existingEmbeds = [], fetcher = fetch, log = () => {}) {
+export async function simplePayload(content, modes, existingEmbeds = [], fetcher = fetch, log = () => {}, backupsApproved = false) {
   if (hasNativeYouTubeVideo(content)) return null;
   const links = extractLinks(content).filter(link => modes[link.platform] && modes[link.platform] !== 'off');
   // Native video players cannot be copied into a custom card.
@@ -566,7 +677,7 @@ export async function simplePayload(content, modes, existingEmbeds = [], fetcher
       log('instagram_helper_unavailable');
       // A provider failure must not silently discard a usable native thumbnail.
       // On service errors only, ordinary public source metadata can help.
-      return simpleCard(link, await recoverPublicPreview(link,instagramNativeMetadata(link,existingEmbeds),fetcher,outcome,log));
+      return simpleCard(link, await recoverPublicPreview(link,instagramNativeMetadata(link,existingEmbeds),fetcher,outcome,log,backupsApproved));
     }
     if (link.platform === 'instagram') {
       const native = instagramNativeMetadata(link,existingEmbeds);
@@ -633,10 +744,10 @@ export async function simplePayload(content, modes, existingEmbeds = [], fetcher
       // A successful-but-invalid helper response can describe a private, sensitive
       // or mismatched post. Do not try another provider for that response.
       const unavailable = !helperAttempted || helperOutcome.status === undefined ||
-        helperOutcome.status === 403 || helperOutcome.status >= 500 && helperOutcome.status < 600;
+        helperOutcome.status === 403 || providerOutage(helperOutcome);
       if (unavailable && link.platform !== 'amazon' && link.platform !== 'threads') {
         const native = matchedNativeFallback(link,existingEmbeds);
-        metadata = helperAttempted ? await recoverPublicPreview(link,native,fetcher,helperOutcome,log) : native;
+        metadata = helperAttempted ? await recoverPublicPreview(link,native,fetcher,helperOutcome,log,backupsApproved) : native;
       }
     }
     // A companion is separate from the untouched source's native player/gallery.
@@ -649,7 +760,7 @@ export async function simplePayload(content, modes, existingEmbeds = [], fetcher
       const source = metadata?.tiktokVideo;
       if (source && attachmentSlots > 0) {
         attachmentSlots--;
-        const data = await tiktokVideoAttachment(source, new URL(link.url).pathname.split('/').at(-1), fetcher, mediaBudget);
+        const data = await tiktokVideoAttachment(source, new URL(link.url).pathname.split('/').at(-1), fetcher, mediaBudget,metadata?.backupMedia===true);
         if (data) {
           const name = `tiktok-video-${linkIndex}.mp4`;
           files.push({attachment:data,name,contentType:'video/mp4'});

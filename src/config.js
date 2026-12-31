@@ -16,6 +16,6 @@ export function readConfig(env) {
     if (mode === helperModes[platform] && !sharingApproved) throw new Error('Provider sharing must be approved before selecting proxy modes.');
     modes[platform] = mode;
   }
-  return { testGuildId, channelIds: new Set(channels), modes, repostEnabled,
+  return { backupProvidersApproved: env.BACKUP_PROVIDER_SHARING_APPROVED === 'yes', testGuildId, channelIds: new Set(channels), modes, repostEnabled,
     previewsDisabled: env.PREVIEWS_DISABLED === 'yes' || env.REQUIRE_VERIFIED_SAFE_CONTENT === 'yes' };
 }

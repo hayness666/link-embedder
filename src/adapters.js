@@ -38,3 +38,40 @@ export function helperUrl(link, mode) {
   else return null;
   return u.href;
 }
+// Fixed backup recipients, independent from the primary helper's host/operator.
+// Only public canonical post URLs are sent, and only after operator opt-in.
+export const backupProviders = Object.freeze({
+  instagram: Object.freeze(['vxinstagram.com','fxig.seria.moe']),
+  bluesky: Object.freeze(['bskye.app']),
+  reddit: Object.freeze(['rxddit.com']),
+  tiktok: Object.freeze(['www.tiktxk.com','www.tiktok.com']),
+  twitter: Object.freeze(['api.vxtwitter.com','publish.x.com'])
+});
+export function transportUnavailable(error) {
+  const code = error?.cause?.code || error?.code;
+  return error?.name === 'TimeoutError' ||
+    ['ENOTFOUND','EAI_AGAIN','ECONNREFUSED','ECONNRESET','ETIMEDOUT','EHOSTUNREACH','ENETUNREACH','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','UND_ERR_SOCKET'].includes(code);
+}
+export function providerOutage(outcome) {
+  return outcome.status >= 500 && outcome.status < 600 ||
+    outcome.status === undefined && outcome.transportUnavailable === true;
+}
+export function backupRequests(link) {
+  const path = new URL(link.url).pathname;
+  if (link.platform === 'instagram' && !['photo or post','reel'].includes(link.kind)) return [];
+  // The backup service does not return a canonical carousel selector; do not
+  // silently substitute another image if one was explicitly requested.
+  if (link.platform === 'instagram' && new URL(link.url).search) return [];
+  if (link.platform === 'reddit' && link.kind !== 'post') return [];
+  if (link.platform === 'twitter' && link.kind !== 'post') return [];
+  if (link.platform === 'tiktok' && !['photo','video'].includes(link.kind)) return [];
+  return (backupProviders[link.platform] || []).filter(host=>!(link.platform==='tiktok'&&link.kind==='photo'&&host==='www.tiktok.com')).map(host=>{
+    const url = new URL('https://' + host);
+    if (host === 'www.tiktok.com' || host === 'publish.x.com') {
+      url.pathname = '/oembed';
+      url.searchParams.set('url',link.url);
+      if (host === 'publish.x.com') url.searchParams.set('omit_script','true');
+    } else url.pathname = host==='www.tiktxk.com' && link.kind==='photo' ? path.replace('/photo/','/video/') : path;
+    return {host,url:url.href};
+  });
+}
