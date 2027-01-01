@@ -57,3 +57,18 @@ test('website canonical URLs match public routes while remaining noindex', async
     assert.match(html, /<meta name="robots" content="noindex">/);
   }
 });
+
+test('share preview descriptions consistently lead with video playback and tracking removal', async () => {
+  const expected = 'Play videos directly in Discord with rich previews for supported links. Known tracking parameters are automatically removed.';
+  for (const path of pages) {
+    const html = await readFile(new URL(path, root), 'utf8');
+    for (const tag of ['name="description"', 'property="og:description"', 'name="twitter:description"']) {
+      assert.ok(html.includes('<meta ' + tag + ' content="' + expected + '">'), path + ': ' + tag);
+    }
+    assert.doesNotMatch(html, /Clean links\. Better Discord previews\./);
+    if (path === 'index.html') {
+      assert.match(html, /<h1>Playable previews\.<br>Cleaner links\.<\/h1>/);
+      assert.ok(html.includes('<p class="lead">' + expected + '</p>'));
+    }
+  }
+});
